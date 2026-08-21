@@ -20,15 +20,31 @@ class AccountController extends Controller
 
     public function index(Request $request)
     {
-        $filters = $request->only(['game_id', 'keyword', 'status', 'min_price', 'max_price', 'sort_field', 'sort_dir']);
+        $filters = $request->only([
+            'game_id', 'keyword', 'status', 'min_price', 'max_price',
+            'sort_field', 'sort_dir', 'server_name', 'rank',
+            'has_real_name', 'has_compensate', 'has_inspect',
+        ]);
         $perPage = $request->input('page_size', 20);
         $list = $this->accountService->getAccountList($filters, $perPage);
         return $this->successPaginate($list);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        $account = \App\Models\Account::with(['seller:id,nickname,avatar'])->findOrFail($id);
+        $account = \App\Models\Account::with(['seller:id,nickname,avatar,credit_score,positive_rate'])
+            ->where('is_delete', 0)
+            ->findOrFail($id);
+
+        $user = $request->user();
+        $isOwner = $user && (int) $user->id === (int) $account->seller_id;
+        $isAdmin = $user && (int) $user->role === 3;
+        $isPublic = (int) $account->sale_status === 2 && (int) $account->audit_status === 1;
+
+        if (!$isPublic && !$isOwner && !$isAdmin) {
+            return $this->error('账号不存在或已下架', 404);
+        }
+
         $this->accountService->incrementView($id);
         return $this->success($account);
     }

@@ -232,7 +232,7 @@ const handleConfirm = async (order) => {
 }
 
 const handleAppeal = (order) => {
-  router.push(`/orders/${order.id}?action=appeal`)
+  router.push(`/orders/${order.id}/appeal`)
 }
 
 const handleRefund = async (order) => {
@@ -255,11 +255,12 @@ const handleRefund = async (order) => {
 }
 
 const handleInspect = (order) => {
-  router.push(`/orders/${order.id}?role=seller&action=inspect`)
+  // 验号由平台验号员执行，卖家进入详情查看进度与配合说明
+  router.push(`/orders/${order.id}`)
 }
 
 const handleBindTransfer = (order) => {
-  router.push(`/orders/${order.id}?role=seller&action=bind`)
+  router.push(`/orders/${order.id}/bind-transfer`)
 }
 
 const viewDetail = (order) => {

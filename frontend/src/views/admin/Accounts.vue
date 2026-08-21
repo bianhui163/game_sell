@@ -418,7 +418,15 @@ const buildParams = () => {
 const fetchGames = async () => {
   try {
     const response = await api.get('/games')
-    games.value = response.data.data || []
+    const data = response.data.data || []
+    const flat = []
+    data.forEach(g => {
+      flat.push(g)
+      if (g.children && g.children.length) {
+        g.children.forEach(c => flat.push(c))
+      }
+    })
+    games.value = flat
   } catch (error) {
     console.error('Fetch games error:', error)
   }

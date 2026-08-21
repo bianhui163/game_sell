@@ -68,19 +68,19 @@
         </el-table-column>
         <el-table-column prop="type" label="变动类型" width="120">
           <template #default="{ row }">
-            <el-tag :type="row.change > 0 ? 'success' : 'danger'" size="small">
-              {{ row.change > 0 ? '加分' : '扣分' }}
+            <el-tag :type="row.change_value > 0 ? 'success' : 'danger'" size="small">
+              {{ row.change_value > 0 ? '加分' : '扣分' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="change" label="变动分值" width="100">
+        <el-table-column prop="change_value" label="变动分值" width="100">
           <template #default="{ row }">
-            <span :class="row.change > 0 ? 'text-green' : 'text-red'">
-              {{ row.change > 0 ? '+' : '' }}{{ row.change }}
+            <span :class="row.change_value > 0 ? 'text-green' : 'text-red'">
+              {{ row.change_value > 0 ? '+' : '' }}{{ row.change_value }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column prop="reason" label="变动原因" />
+        <el-table-column prop="remark" label="变动原因" />
         <el-table-column prop="after_score" label="变动后分数" width="120" />
       </el-table>
     </el-card>

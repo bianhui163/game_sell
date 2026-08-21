@@ -61,15 +61,30 @@ class OrderService
             }
 
             $orderNo = 'ORD' . date('YmdHis') . Str::random(6);
-            $commissionRate = $data['commission_rate'] ?? 0.08;
-            $inspectFee = $data['inspect_fee'] ?? 0;
-            $compensateFee = $data['compensate_fee'] ?? 0;
-            $compensateType = $data['compensate_type'] ?? 0;
-            // 有包赔费但未传类型时，按金额占比推断（兼容旧前端）
-            if ($compensateFee > 0 && $compensateType == 0) {
-                $ratio = $account->price > 0 ? $compensateFee / $account->price : 0;
-                $compensateType = abs($ratio - 0.05) < abs($ratio - 0.03) ? 15 : 7;
+
+            // 佣金比例：优先游戏配置，忽略客户端传入
+            $game = $lockedAccount->game_id ? \App\Models\Game::find($lockedAccount->game_id) : null;
+            $commissionRate = ($game && (float) $game->commission_rate > 0)
+                ? (float) $game->commission_rate
+                : 0.08;
+
+            // 验号费：仅当客户端表示需要验号时，由服务端定价
+            $wantInspect = (float) ($data['inspect_fee'] ?? 0) > 0;
+            $inspectFee = $wantInspect ? 9.90 : 0;
+
+            // 包赔：仅认 compensate_type 白名单，费用服务端计算
+            $compensateType = (int) ($data['compensate_type'] ?? 0);
+            if (!in_array($compensateType, [0, 7, 15], true)) {
+                $compensateType = 0;
             }
+            if ($compensateType === 7) {
+                $compensateFee = round((float) $account->price * 0.03, 2);
+            } elseif ($compensateType === 15) {
+                $compensateFee = round((float) $account->price * 0.05, 2);
+            } else {
+                $compensateFee = 0.0;
+            }
+
             $orderAmount = $account->price;
             $payAmount = $orderAmount + $inspectFee + $compensateFee;
 

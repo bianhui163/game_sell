@@ -339,7 +339,15 @@ const formatTime = (t) => {
 const fetchGames = async () => {
   try {
     const res = await api.get('/games')
-    games.value = res.data.data || []
+    const data = res.data.data || []
+    const flat = []
+    data.forEach(g => {
+      flat.push(g)
+      if (g.children && g.children.length) {
+        g.children.forEach(c => flat.push(c))
+      }
+    })
+    games.value = flat
   } catch (e) {
     console.error('Fetch games error:', e)
   }

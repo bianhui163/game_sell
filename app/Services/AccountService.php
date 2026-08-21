@@ -183,7 +183,10 @@ class AccountService
 
     public function getAccountList(array $filters, int $perPage = 20)
     {
-        $query = Account::with(['seller:id,nickname,avatar,credit_score']);
+        $query = Account::with(['seller:id,nickname,avatar,credit_score,positive_rate'])
+            ->where('is_delete', 0)
+            ->where('sale_status', 2)
+            ->where('audit_status', 1);
 
         if (!empty($filters['game_id'])) {
             $query->where('game_id', $filters['game_id']);
@@ -191,10 +194,6 @@ class AccountService
 
         if (!empty($filters['seller_id'])) {
             $query->where('seller_id', $filters['seller_id']);
-        }
-
-        if (!empty($filters['status'])) {
-            $query->where('sale_status', $filters['status']);
         }
 
         if (!empty($filters['keyword'])) {
@@ -220,6 +219,16 @@ class AccountService
         if (!empty($filters['max_price'])) {
             $query->where('price', '<=', $filters['max_price']);
         }
+
+        if (isset($filters['has_real_name']) && $filters['has_real_name'] !== '' && $filters['has_real_name'] !== null) {
+            $query->where('bind_real_name', (int) $filters['has_real_name'] ? 1 : 0);
+        }
+
+        if (!empty($filters['has_inspect'])) {
+            $query->where('inspect_status', 1);
+        }
+
+        // 账号表无独立包赔字段；筛选项保留兼容，当前无可用列时不额外过滤
 
         $sortField = $filters['sort_field'] ?? 'create_time';
         $sortDir = $filters['sort_dir'] ?? 'desc';

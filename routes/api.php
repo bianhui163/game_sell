@@ -33,9 +33,9 @@ Route::prefix('v1')->group(function () {
     });
 
     // 短信相关
-    Route::prefix('sms')->middleware('rate.limit:10,1')->group(function () {
-        Route::post('/send', [SmsController::class, 'send']);
-        Route::post('/verify', [SmsController::class, 'verify']);
+    Route::prefix('sms')->group(function () {
+        Route::post('/send', [SmsController::class, 'send'])->middleware('rate.limit:10,1');
+        Route::post('/verify', [SmsController::class, 'verify'])->middleware('rate.limit:5,1');
     });
 
     // 用户相关

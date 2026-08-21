@@ -222,7 +222,7 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="remark" label="原因" min-width="200" show-overflow-tooltip />
             <el-table-column prop="operator" label="操作人" width="120" />
             <el-table-column label="变更后信用分" width="120" align="center">
               <template #default="{ row }">
@@ -349,7 +349,7 @@ const fetchUsers = async () => {
       }
     })
     const response = await api.get('/admin/users', { params })
-    users.value = response.data.data.list || []
+    users.value = response.data.data?.list || []
     pagination.total = response.data.data.total || 0
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '获取用户列表失败')
@@ -444,7 +444,7 @@ const fetchCreditHistory = async (id) => {
   creditLoading.value = true
   try {
     const response = await api.get(`/admin/users/${id}/credit`)
-    creditHistory.value = response.data.data || []
+    creditHistory.value = response.data.data?.recent_logs || []
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '获取信用分流水失败')
     creditHistory.value = []

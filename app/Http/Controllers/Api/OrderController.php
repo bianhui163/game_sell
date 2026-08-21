@@ -28,8 +28,8 @@ class OrderController extends Controller
         $this->validate($request, [
             'account_id' => 'required|integer',
             'pay_channel' => 'sometimes|integer|in:1,2,3',
-            'inspect_fee' => 'sometimes|numeric',
-            'compensate_fee' => 'sometimes|numeric',
+            'inspect_fee' => 'sometimes|numeric|min:0',
+            'compensate_fee' => 'sometimes|numeric|min:0',
             'compensate_type' => 'sometimes|integer|in:0,7,15',
         ]);
 
@@ -179,6 +179,14 @@ class OrderController extends Controller
     public function completeBind(Request $request, int $id)
     {
         try {
+            $order = Order::findOrFail($id);
+            $user = $request->user();
+            $isSeller = (int) $user->id === (int) $order->seller_id;
+            $isAdmin = (int) $user->role === 3;
+            if (!$isSeller && !$isAdmin) {
+                return $this->error('无权完成换绑', 403);
+            }
+
             $order = $this->orderService->completeBind($id);
             return $this->success($order, '换绑完成');
         } catch (\Exception $e) {

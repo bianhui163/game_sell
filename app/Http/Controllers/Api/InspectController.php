@@ -132,9 +132,13 @@ class InspectController extends Controller
             $order->save();
 
             // 更新账号验号状态
-            $order->account->inspect_status = $request->inspect_result;
-            $order->account->inspect_report_id = $report->id;
-            $order->account->save();
+            $account = $order->account;
+            if (!$account) {
+                return $this->error('关联账号不存在，无法更新验号状态', 422);
+            }
+            $account->inspect_status = $request->inspect_result;
+            $account->inspect_report_id = $report->id;
+            $account->save();
 
             return $this->success($report, '验号报告提交成功', 201);
         } catch (\Exception $e) {

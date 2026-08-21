@@ -101,7 +101,9 @@ class UserController extends Controller
     public function profile(Request $request)
     {
         $user = $request->user();
-        return $this->success($user);
+        $data = $user->toArray();
+        $data['has_pay_password'] = !empty($user->pay_password);
+        return $this->success($data);
     }
 
     public function updateProfile(Request $request)

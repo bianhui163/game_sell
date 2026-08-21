@@ -55,7 +55,7 @@
             </el-form-item>
             <el-form-item label="支付密码">
               <el-button type="primary" link @click="showPayPasswordDialog = true">
-                {{ user?.pay_password ? '修改支付密码' : '设置支付密码' }}
+                {{ user?.has_pay_password ? '修改支付密码' : '设置支付密码' }}
               </el-button>
             </el-form-item>
             <el-form-item>
@@ -126,7 +126,7 @@
     <!-- 支付密码弹窗 -->
     <el-dialog
       v-model="showPayPasswordDialog"
-      :title="user?.pay_password ? '修改支付密码' : '设置支付密码'"
+      :title="user?.has_pay_password ? '修改支付密码' : '设置支付密码'"
       width="480px"
       :close-on-click-modal="false"
     >
@@ -359,6 +359,9 @@ const handlePayPassword = async () => {
       pay_password: payPasswordForm.pay_password
     })
     ElMessage.success('支付密码设置成功')
+    if (authStore.user) {
+      authStore.user = { ...authStore.user, has_pay_password: true }
+    }
     showPayPasswordDialog.value = false
     payPasswordForm.pay_password = ''
     payPasswordForm.pay_password2 = ''

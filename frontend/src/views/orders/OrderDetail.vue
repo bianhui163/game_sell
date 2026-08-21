@@ -267,6 +267,26 @@
                 取消订单
               </el-button>
 
+              <el-alert
+                v-if="isSeller && order.status === 10"
+                type="info"
+                :closable="false"
+                show-icon
+                class="mb-2"
+                title="待验号"
+                description="平台验号员正在核验账号，请保持联系畅通，按客服指引配合提供信息。"
+              />
+
+              <el-button
+                v-if="isSeller && order.status === 20"
+                type="warning"
+                size="large"
+                class="w-full mb-2"
+                @click="handleBindTransfer"
+              >
+                配合换绑
+              </el-button>
+
               <el-button
                 v-if="order.status === 30"
                 type="success"
@@ -284,6 +304,16 @@
                 @click="handleAppeal"
               >
                 申请申诉
+              </el-button>
+
+              <el-button
+                v-if="canClaimCompensate"
+                type="danger"
+                size="large"
+                class="w-full mb-2"
+                @click="handleCompensate"
+              >
+                申请包赔
               </el-button>
 
               <el-button
@@ -432,8 +462,15 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const currentUserId = computed(() => authStore.user?.id)
-
 const order = ref(null)
+const isSeller = computed(() => currentUserId.value && order.value && currentUserId.value === order.value.seller_id)
+const isBuyer = computed(() => currentUserId.value && order.value && currentUserId.value === order.value.buyer_id)
+const canClaimCompensate = computed(() => {
+  if (!order.value || !isBuyer.value) return false
+  const fee = Number(order.value.compensate_fee || 0)
+  return fee > 0 && [40, 50].includes(order.value.status)
+})
+
 const loading = ref(true)
 const showPayModal = ref(false)
 const pendingPayInfo = ref(null)
@@ -617,6 +654,14 @@ const handleConfirm = async () => {
 
 const handleAppeal = () => {
   router.push(`/orders/${route.params.id}/appeal`)
+}
+
+const handleBindTransfer = () => {
+  router.push(`/orders/${route.params.id}/bind-transfer`)
+}
+
+const handleCompensate = () => {
+  router.push(`/orders/${route.params.id}/compensate`)
 }
 
 const handleRefund = async () => {

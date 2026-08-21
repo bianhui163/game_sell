@@ -94,7 +94,7 @@ class PaymentController extends Controller
      */
     public function mockPay(Request $request)
     {
-        if (config('payment.mode') !== 'mock') {
+        if (config('payment.mode') !== 'mock' || app()->environment('production')) {
             return $this->error('仅 mock 模式可用', 403);
         }
 

@@ -144,6 +144,15 @@ class TicketController extends Controller
 
         $list = $query->orderBy('create_time', 'desc')->paginate($perPage);
 
+        $list->getCollection()->transform(function (Ticket $ticket) {
+            $lastReply = TicketReply::where('ticket_id', $ticket->id)
+                ->orderByDesc('id')
+                ->first();
+            // 最近一条为管理员回复时，视为用户侧有未读
+            $ticket->unread_count = ($lastReply && (int) $lastReply->is_admin === 1) ? 1 : 0;
+            return $ticket;
+        });
+
         return $this->successPaginate($list);
     }
 
