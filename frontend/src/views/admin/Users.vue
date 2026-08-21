@@ -350,7 +350,7 @@ const fetchUsers = async () => {
     })
     const response = await api.get('/admin/users', { params })
     users.value = response.data.data?.list || []
-    pagination.total = response.data.data.total || 0
+    pagination.total = response.data.data?.total || 0
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '获取用户列表失败')
   } finally {

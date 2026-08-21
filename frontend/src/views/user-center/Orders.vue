@@ -64,7 +64,12 @@
               <el-button v-if="order.status === 0" type="primary" @click="handlePay(order)">去支付</el-button>
               <el-button v-if="order.status === 0" @click="handleCancel(order)">取消订单</el-button>
               <el-button v-if="order.status === 30" type="success" @click="handleConfirm(order)">确认收货</el-button>
-              <el-button v-if="order.status === 16" type="danger" @click="handleRefund(order)">申请退款</el-button>
+              <el-button v-if="[10, 16, 20].includes(order.status)" type="danger" @click="handleRefund(order)">申请退款</el-button>
+              <el-button
+                v-if="Number(order.compensate_fee) > 0 && [40, 50].includes(order.status)"
+                type="danger"
+                @click="handleCompensate(order)"
+              >申请包赔</el-button>
               <el-button v-if="[30, 40].includes(order.status)" @click="handleAppeal(order)">申请申诉</el-button>
             </template>
 
@@ -261,6 +266,10 @@ const handleInspect = (order) => {
 
 const handleBindTransfer = (order) => {
   router.push(`/orders/${order.id}/bind-transfer`)
+}
+
+const handleCompensate = (order) => {
+  router.push(`/orders/${order.id}/compensate`)
 }
 
 const viewDetail = (order) => {

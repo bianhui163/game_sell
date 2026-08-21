@@ -228,7 +228,15 @@ const fetchList = async () => {
 const fetchAllGames = async () => {
   try {
     const res = await api.get('/games')
-    allGames.value = res.data.data || []
+    const data = res.data.data || []
+    const flat = []
+    data.forEach(g => {
+      flat.push(g)
+      if (g.children && g.children.length) {
+        g.children.forEach(c => flat.push(c))
+      }
+    })
+    allGames.value = flat
   } catch (e) {
     console.error('Fetch all games error:', e)
   }

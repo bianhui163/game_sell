@@ -167,8 +167,8 @@ class OrderService
             $order->status = Order::STATUS_PENDING_INSPECT;
             $order->save();
 
-            $this->messageService->sendOrder($order->seller_id, 2, '收到新订单', "您的账号已被下单，订单号{$order->order_no}，请配合后续操作", $order->order_no);
-            $this->messageService->sendOrder($order->buyer_id, 1, '支付成功', "订单{$order->order_no}支付成功，等待验号", $order->order_no);
+            $this->messageService->sendOrder($order->seller_id, 2, '收到新订单', "您的账号已被下单，订单号{$order->order_no}，请配合后续操作", $order->id);
+            $this->messageService->sendOrder($order->buyer_id, 1, '支付成功', "订单{$order->order_no}支付成功，等待验号", $order->id);
 
             return $order;
         });
@@ -201,7 +201,7 @@ class OrderService
                 $order->save();
             }
 
-            $this->messageService->sendOrder($order->seller_id, 2, '订单已取消', "订单{$order->order_no}已被买家取消", $order->order_no);
+            $this->messageService->sendOrder($order->seller_id, 2, '订单已取消', "订单{$order->order_no}已被买家取消", $order->id);
 
             return $order;
         });
@@ -214,6 +214,11 @@ class OrderService
 
             if ($order->status != Order::STATUS_PENDING_INSPECT) {
                 throw new \Exception('订单状态异常，无法验号');
+            }
+
+            $inspector = User::find($inspectorId);
+            if (!$inspector || (int) $inspector->role !== 3) {
+                throw new \Exception('无权操作，仅管理员可验号');
             }
 
             $order->inspector_id = $inspectorId;
@@ -238,9 +243,9 @@ class OrderService
 
             // 验号结果通知买家
             $inspectResultText = $result == 1 ? '验号通过' : '验号不符';
-            $this->messageService->sendOrder($order->buyer_id, 1, '验号结果通知', "订单{$order->order_no}{$inspectResultText}", $order->order_no);
+            $this->messageService->sendOrder($order->buyer_id, 1, '验号结果通知', "订单{$order->order_no}{$inspectResultText}", $order->id);
             if ($result == 1) {
-                $this->messageService->sendOrder($order->seller_id, 2, '验号通过', "订单{$order->order_no}验号通过，请配合换绑", $order->order_no);
+                $this->messageService->sendOrder($order->seller_id, 2, '验号通过', "订单{$order->order_no}验号通过，请配合换绑", $order->id);
             }
 
             return $order;
@@ -274,7 +279,7 @@ class OrderService
         $order->status = Order::STATUS_PENDING_CONFIRM;
         $order->save();
 
-        $this->messageService->sendOrder($order->buyer_id, 1, '换绑完成', "订单{$order->order_no}换绑已完成，请确认收货", $order->order_no);
+        $this->messageService->sendOrder($order->buyer_id, 1, '换绑完成', "订单{$order->order_no}换绑已完成，请确认收货", $order->id);
 
         return $order;
     }
@@ -302,8 +307,8 @@ class OrderService
 
             $this->accountService->markSold($order->account_id);
 
-            $this->messageService->sendOrder($order->seller_id, 2, '交易完成', "订单{$order->order_no}买家已确认收货，货款已结算", $order->order_no);
-            $this->messageService->sendOrder($order->buyer_id, 1, '交易完成', "订单{$order->order_no}交易完成，请对本次交易进行评价", $order->order_no);
+            $this->messageService->sendOrder($order->seller_id, 2, '交易完成', "订单{$order->order_no}买家已确认收货，货款已结算", $order->id);
+            $this->messageService->sendOrder($order->buyer_id, 1, '交易完成', "订单{$order->order_no}交易完成，请对本次交易进行评价", $order->id);
 
             return $order;
         });
@@ -327,7 +332,7 @@ class OrderService
         $order->refund_status = 0; // 待卖家处理
         $order->save();
 
-        $this->messageService->sendOrder($order->seller_id, 2, '退款申请', "买家申请退款，订单{$order->order_no}，请尽快处理", $order->order_no);
+        $this->messageService->sendOrder($order->seller_id, 2, '退款申请', "买家申请退款，订单{$order->order_no}，请尽快处理", $order->id);
 
         return $order;
     }
@@ -354,7 +359,7 @@ class OrderService
             $this->financeService->refund($order);
             $this->accountService->unlock($order->account_id);
 
-            $this->messageService->sendOrder($order->buyer_id, 1, '退款成功', "卖家已同意退款，订单{$order->order_no}退款已到账", $order->order_no);
+            $this->messageService->sendOrder($order->buyer_id, 1, '退款成功', "卖家已同意退款，订单{$order->order_no}退款已到账", $order->id);
 
             return $order;
         });
@@ -379,7 +384,7 @@ class OrderService
             $order->refund_reject_reason = $reason;
             $order->save();
 
-            $this->messageService->sendOrder($order->buyer_id, 1, '退款被拒绝', "卖家拒绝了您的退款申请，订单{$order->order_no}，可发起申诉", $order->order_no);
+            $this->messageService->sendOrder($order->buyer_id, 1, '退款被拒绝', "卖家拒绝了您的退款申请，订单{$order->order_no}，可发起申诉", $order->id);
 
             return $order;
         });

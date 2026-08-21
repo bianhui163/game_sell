@@ -426,7 +426,7 @@ class AdminController extends Controller
             if ($order->status != \App\Models\Order::STATUS_PENDING_INSPECT) {
                 $order->status = \App\Models\Order::STATUS_PENDING_INSPECT;
                 $order->save();
-                $this->messageService->sendOrder($order->seller_id, 2, '强制验号通知', "订单{$order->order_no}已被管理员强制进入验号流程", $order->order_no);
+                $this->messageService->sendOrder($order->seller_id, 2, '强制验号通知', "订单{$order->order_no}已被管理员强制进入验号流程", $order->id);
                 $this->auditLog($request, 'order', 'force_inspect', ['target_type' => 'order', 'target_id' => $id]);
                 return $this->success($order, '已强制进入验号');
             }
@@ -456,8 +456,8 @@ class AdminController extends Controller
                 $order->save();
                 $this->accountService->markSold($order->account_id);
                 $this->financeService->settle($order);
-                $this->messageService->sendOrder($order->seller_id, 2, '订单强制完成', "订单{$order->order_no}已被管理员强制完成，货款已结算", $order->order_no);
-                $this->messageService->sendOrder($order->buyer_id, 1, '订单强制完成', "订单{$order->order_no}已被管理员强制完成", $order->order_no);
+                $this->messageService->sendOrder($order->seller_id, 2, '订单强制完成', "订单{$order->order_no}已被管理员强制完成，货款已结算", $order->id);
+                $this->messageService->sendOrder($order->buyer_id, 1, '订单强制完成', "订单{$order->order_no}已被管理员强制完成", $order->id);
                 $this->auditLog($request, 'order', 'force_finish', ['target_type' => 'order', 'target_id' => $order->id]);
                 return $order;
             });

@@ -360,9 +360,9 @@ Route::prefix('v1')->group(function () {
     });
 });
 
-// 自动加载代码生成器生成的路由文件
+// 自动加载代码生成器生成的路由文件（生产环境禁用）
 $generatedPath = base_path('routes/api_generated');
-if (is_dir($generatedPath)) {
+if (!app()->environment('production') && is_dir($generatedPath)) {
     foreach (glob($generatedPath . '/*.php') as $generatedFile) {
         require $generatedFile;
     }

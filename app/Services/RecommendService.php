@@ -23,6 +23,7 @@ class RecommendService
     {
         $query = Account::with(['seller:id,nickname,credit_score', 'game:id,name'])
             ->where('sale_status', 2)
+            ->where('audit_status', 1)
             ->where('is_delete', 0);
 
         if (!empty($filters['game_id'])) {

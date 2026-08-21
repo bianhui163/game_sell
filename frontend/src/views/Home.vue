@@ -429,21 +429,30 @@ const handleSearch = () => {
   }
 }
 
-// Banner 点击：外链新窗口打开，内链 router 跳转，纯数字当作账号 ID
+// Banner 点击：按 link_type 跳转（1=账号 2=外链 3=游戏分类）
 const handleBannerClick = (banner) => {
   const link = (banner.link_value || '').trim()
   if (!link) return
-  if (/^https?:\/\//i.test(link)) {
-    window.open(link, '_blank', 'noopener,noreferrer')
-  } else if (link.startsWith('/')) {
-    router.push(link)
-  } else {
-    router.push(`/accounts/${link}`)
+  const linkType = Number(banner.link_type || 0)
+  if (linkType === 2 || /^https?:\/\//i.test(link)) {
+    const url = /^https?:\/\//i.test(link) ? link : `https://${link}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return
   }
+  if (linkType === 3) {
+    router.push({ path: '/accounts', query: { game_id: link } })
+    return
+  }
+  if (link.startsWith('/')) {
+    router.push(link)
+    return
+  }
+  // link_type=1 或默认：账号详情
+  router.push(`/accounts/${link}`)
 }
 
-// 判断账号是否已通过官方验号（inspect_status === 2 视为通过）
-const isInspected = (account) => Number(account?.inspect_status) === 2
+// 判断账号是否已通过官方验号（inspect_status === 1 视为通过）
+const isInspected = (account) => Number(account?.inspect_status) === 1
 
 // 根据卖家信用分返回 el-tag 类型
 const sellerCreditType = (seller) => {

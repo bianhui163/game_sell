@@ -159,6 +159,10 @@ class OrderController extends Controller
 
     public function confirmInspect(Request $request, int $id)
     {
+        if ((int) $request->user()->role !== 3) {
+            return $this->error('无权操作，仅管理员可验号', 403);
+        }
+
         $this->validate($request, [
             'inspect_result' => 'required|integer|in:1,2,3',
         ]);

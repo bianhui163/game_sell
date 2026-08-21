@@ -317,7 +317,7 @@
               </el-button>
 
               <el-button
-                v-if="order.status === 16"
+                v-if="[10, 16, 20].includes(order.status)"
                 type="danger"
                 size="large"
                 class="w-full mb-2"

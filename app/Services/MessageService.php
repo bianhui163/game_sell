@@ -36,14 +36,14 @@ class MessageService
         return $this->send($userId, $userType, $title, $content, 1);
     }
 
-    public function sendOrder(int $userId, int $userType, string $title, string $content, string $orderNo): Message
+    public function sendOrder(int $userId, int $userType, string $title, string $content, $orderId): Message
     {
-        return $this->send($userId, $userType, $title, $content, 2, 'order', $orderNo);
+        return $this->send($userId, $userType, $title, $content, 2, 'order', (string) $orderId);
     }
 
-    public function sendOrderAsync(int $userId, int $userType, string $title, string $content, string $orderNo): void
+    public function sendOrderAsync(int $userId, int $userType, string $title, string $content, $orderId): void
     {
-        $this->sendAsync($userId, $userType, $title, $content, 2, 'order', $orderNo);
+        $this->sendAsync($userId, $userType, $title, $content, 2, 'order', (string) $orderId);
     }
 
     public function listMessages(int $userId, array $filters, int $perPage = 20)

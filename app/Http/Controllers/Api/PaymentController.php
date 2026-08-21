@@ -128,10 +128,15 @@ class PaymentController extends Controller
     }
 
     /**
-     * 申请退款
+     * 直接退款接口已废弃：请走订单退款申请/审批流程
+     * POST /orders/{id}/refund-request → 卖家/管理员审批
      */
     public function refund(Request $request)
     {
+        if ((int) $request->user()->role !== 3) {
+            return $this->error('该接口已废弃，请使用订单退款申请流程', 410);
+        }
+
         $this->validate($request, [
             'order_id' => 'required|integer',
             'reason' => 'required|string|max:200'
@@ -139,15 +144,8 @@ class PaymentController extends Controller
 
         try {
             $order = Order::findOrFail($request->order_id);
-            
-            // 验证订单所有权
-            if ($order->buyer_id !== $request->user()->id) {
-                return $this->error('无权操作此订单', 403);
-            }
-
             $result = $this->paymentService->refund($order, $request->reason);
-
-            return $this->success($result, '退款申请成功');
+            return $this->success($result, '退款成功');
         } catch (\Exception $e) {
             return $this->error($e->getMessage());
         }

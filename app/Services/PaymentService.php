@@ -327,14 +327,14 @@ class PaymentService
                 2,
                 '收到新订单',
                 "您的账号已被下单，订单号{$order->order_no}，请配合后续操作",
-                $order->order_no
+                $order->id
             );
             $this->messageService->sendOrder(
                 $order->buyer_id,
                 1,
                 '支付成功',
                 "订单{$order->order_no}支付成功，等待验号",
-                $order->order_no
+                $order->id
             );
         } catch (\Throwable $e) {
             Log::warning('支付成功通知失败: ' . $e->getMessage());

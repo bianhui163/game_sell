@@ -140,7 +140,11 @@ const viewMessage = async (msg) => {
     }
   }
   if (msg.link_type === 'order' && msg.link_value) {
-    router.push(`/orders/${msg.link_value}`)
+    if (/^\d+$/.test(String(msg.link_value))) {
+      router.push(`/orders/${msg.link_value}`)
+    } else {
+      ElMessage.warning('历史消息无法直接跳转，请从订单列表查看')
+    }
   } else if (msg.link_type === 'account' && msg.link_value) {
     router.push(`/accounts/${msg.link_value}`)
   }

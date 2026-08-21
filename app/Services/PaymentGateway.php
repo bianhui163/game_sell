@@ -25,8 +25,13 @@ class PaymentGateway
         $expireMinutes = (int) config('payment.order.expire_minutes', 30);
         $configured = config('payment.wechat.app_id') && config('payment.wechat.mch_id') && config('payment.wechat.key');
 
-        if ($this->isMockMode() || !$configured) {
+        if ($this->isMockMode()) {
             return $this->mockCreate($order, $payOrderNo, Order::PAY_WECHAT, $expireMinutes);
+        }
+
+        if (!$configured) {
+            Log::error('微信支付 live 模式密钥未配置', ['pay_order_no' => $payOrderNo]);
+            throw new \RuntimeException('微信支付 live 模式密钥未配置，请完善 WECHAT_PAY_* 或改回 PAYMENT_MODE=mock');
         }
 
         // live：未接 SDK 前明确失败，禁止静默 mock
@@ -39,8 +44,13 @@ class PaymentGateway
         $expireMinutes = (int) config('payment.order.expire_minutes', 30);
         $configured = config('payment.alipay.app_id') && config('payment.alipay.private_key');
 
-        if ($this->isMockMode() || !$configured) {
+        if ($this->isMockMode()) {
             return $this->mockCreate($order, $payOrderNo, Order::PAY_ALIPAY, $expireMinutes);
+        }
+
+        if (!$configured) {
+            Log::error('支付宝 live 模式密钥未配置', ['pay_order_no' => $payOrderNo]);
+            throw new \RuntimeException('支付宝 live 模式密钥未配置，请完善 ALIPAY_* 或改回 PAYMENT_MODE=mock');
         }
 
         Log::error('支付宝 live 尚未对接 SDK', ['pay_order_no' => $payOrderNo]);

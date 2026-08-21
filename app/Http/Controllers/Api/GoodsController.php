@@ -27,6 +27,7 @@ class GoodsController extends Controller
     {
         $query = Account::with(['seller:id,nickname,avatar,credit_score', 'game:id,name,icon'])
             ->where('sale_status', 2) // 已上架
+            ->where('audit_status', 1)
             ->where('is_delete', 0);
 
         // 游戏筛选
@@ -118,6 +119,8 @@ class GoodsController extends Controller
         $account = Account::with(['seller:id,nickname,avatar,credit_score', 'game:id,name,icon', 'inspectReport'])
             ->where('id', $id)
             ->where('is_delete', 0)
+            ->where('sale_status', 2)
+            ->where('audit_status', 1)
             ->firstOrFail();
 
         // 增加浏览次数
@@ -167,6 +170,7 @@ class GoodsController extends Controller
 
         $accounts = Account::with(['seller:id,nickname,credit_score', 'game:id,name'])
             ->where('sale_status', 2)
+            ->where('audit_status', 1)
             ->where('is_delete', 0)
             ->where(function ($query) use ($keyword) {
                 $query->where('game_name', 'like', "%{$keyword}%")
@@ -205,6 +209,7 @@ class GoodsController extends Controller
             case 'featured':
                 $query = Account::with(['seller:id,nickname,credit_score', 'game:id,name'])
                     ->where('sale_status', 2)
+                    ->where('audit_status', 1)
                     ->where('is_delete', 0)
                     ->where('inspect_status', 1)
                     ->where('is_top', 1)
@@ -215,6 +220,7 @@ class GoodsController extends Controller
             case 'discount':
                 $query = Account::with(['seller:id,nickname,credit_score', 'game:id,name'])
                     ->where('sale_status', 2)
+                    ->where('audit_status', 1)
                     ->where('is_delete', 0)
                     ->whereNotNull('origin_price')
                     ->whereColumn('origin_price', '>', 'price')
@@ -225,6 +231,7 @@ class GoodsController extends Controller
             case 'new':
                 $query = Account::with(['seller:id,nickname,credit_score', 'game:id,name'])
                     ->where('sale_status', 2)
+                    ->where('audit_status', 1)
                     ->where('is_delete', 0)
                     ->orderBy('create_time', 'desc')
                     ->limit(20)

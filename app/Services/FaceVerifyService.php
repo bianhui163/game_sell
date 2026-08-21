@@ -13,14 +13,23 @@ class FaceVerifyService
 {
     public function isMockMode(): bool
     {
-        if (config('face.mode') === 'mock') {
-            return true;
+        return config('face.mode', 'mock') === 'mock';
+    }
+
+    /**
+     * live 模式必须配置密钥，禁止静默降级为 mock
+     */
+    protected function ensureLiveConfigured(): void
+    {
+        if ($this->isMockMode()) {
+            return;
         }
         $provider = config('face.provider', 'aliyun');
         if ($provider === 'aliyun') {
-            return !(config('face.aliyun.access_key_id') && config('face.aliyun.access_key_secret'));
+            if (!(config('face.aliyun.access_key_id') && config('face.aliyun.access_key_secret'))) {
+                throw new \RuntimeException('人脸核验 live 模式未配置密钥，请完善 ALIYUN_FACE_* 或改回 FACE_VERIFY_MODE=mock');
+            }
         }
-        return true;
     }
 
     /**
@@ -28,6 +37,8 @@ class FaceVerifyService
      */
     public function startVerify(int $userId, string $realName, string $idCard): array
     {
+        $this->ensureLiveConfigured();
+
         $token = 'FACE_' . Str::upper(Str::random(24));
         $payload = [
             'user_id' => $userId,
@@ -71,6 +82,8 @@ class FaceVerifyService
      */
     public function completeVerify(string $bizToken): array
     {
+        $this->ensureLiveConfigured();
+
         $payload = Cache::get($this->cacheKey($bizToken));
         if (!$payload) {
             throw new \Exception('核验已过期，请重新发起');

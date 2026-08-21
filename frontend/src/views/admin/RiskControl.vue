@@ -337,7 +337,7 @@ const fetchCreditLogs = async () => {
     }
     const response = await api.get('/admin/credit-logs', { params })
     creditLogs.value = response.data.data?.list || []
-    creditPagination.total = response.data.data.total || 0
+    creditPagination.total = response.data.data?.total || 0
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '获取信用分记录失败')
   } finally {
@@ -361,7 +361,7 @@ const fetchRiskOrders = async () => {
     }
     const response = await api.get('/admin/risk-orders', { params })
     riskOrders.value = response.data.data?.list || []
-    riskPagination.total = response.data.data.total || 0
+    riskPagination.total = response.data.data?.total || 0
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '获取风险订单失败')
   } finally {
@@ -470,7 +470,7 @@ const fetchBlacklist = async () => {
     }
     const response = await api.get('/admin/blacklist', { params })
     blacklist.value = response.data.data?.list || []
-    blacklistPagination.total = response.data.data.total || 0
+    blacklistPagination.total = response.data.data?.total || 0
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '获取黑名单失败')
   } finally {
