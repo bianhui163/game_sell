@@ -394,8 +394,39 @@ class AdminController extends Controller
                 $request->input('approved'),
                 $request->input('remark', '')
             );
-            $this->auditLog($request, 'finance', 'approve_withdraw', ['target_type' => 'withdraw', 'target_id' => $id, 'detail' => $request->only(['status', 'remark'])]);
+            $this->auditLog($request, 'finance', 'approve_withdraw', ['target_type' => 'withdraw', 'target_id' => $id, 'detail' => $request->only(['approved', 'remark'])]);
             return $this->success($withdraw);
+        } catch (\Exception $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function markWithdrawPaid(Request $request, int $id)
+    {
+        $this->validate($request, [
+            'remark' => 'sometimes|string|max:500',
+        ]);
+
+        try {
+            $withdraw = $this->financeService->markWithdrawPaid(
+                $id,
+                $request->user()->id,
+                $request->input('remark', '')
+            );
+            $this->auditLog($request, 'finance', 'mark_withdraw_paid', ['target_type' => 'withdraw', 'target_id' => $id, 'detail' => $request->only(['remark'])]);
+            return $this->success($withdraw, '已标记到账');
+        } catch (\Exception $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function retryWithdrawPayout(Request $request, int $id)
+    {
+        try {
+            $withdraw = \App\Models\Withdraw::findOrFail($id);
+            $withdraw = $this->financeService->dispatchPayout($withdraw);
+            $this->auditLog($request, 'finance', 'retry_withdraw_payout', ['target_type' => 'withdraw', 'target_id' => $id]);
+            return $this->success($withdraw, $withdraw->payout_message ?: '打款已发起');
         } catch (\Exception $e) {
             return $this->error($e->getMessage(), 422);
         }
@@ -469,6 +500,10 @@ class AdminController extends Controller
 
     public function forceCancel(Request $request, int $id)
     {
+        $this->validate($request, [
+            'confirm_text' => 'required|in:CONFIRM_CANCEL',
+        ]);
+
         try {
             $order = DB::transaction(function () use ($id, $request) {
                 $order = \App\Models\Order::lockForUpdate()->findOrFail($id);
@@ -480,8 +515,14 @@ class AdminController extends Controller
                 }
 
                 if ((int) $order->pay_status === 1) {
-                    $this->financeService->refund($order);
-                    $order->refund_status = 1;
+                    // 渠道退款 + 记账，状态仍记为取消（非 REFUNDED）
+                    app(\App\Services\PaymentService::class)->refund(
+                        $order,
+                        '管理员强制取消',
+                        false,
+                        false
+                    );
+                    $order->refresh();
                     $order->refund_reason = '管理员强制取消';
                 }
                 $order->status = \App\Models\Order::STATUS_CANCELLED;
@@ -489,7 +530,14 @@ class AdminController extends Controller
                 $order->cancel_reason = '管理员强制取消';
                 $order->save();
                 $this->accountService->unlock($order->account_id);
-                $this->auditLog($request, 'order', 'force_cancel', ['target_type' => 'order', 'target_id' => $order->id]);
+                $this->auditLog($request, 'order', 'force_cancel', [
+                    'target_type' => 'order',
+                    'target_id' => $order->id,
+                    'detail' => [
+                        'paid' => (int) $order->pay_status === 1,
+                        'confirm_text' => $request->input('confirm_text'),
+                    ],
+                ]);
                 return $order;
             });
             return $this->success($order, '已强制取消订单');
@@ -1030,6 +1078,37 @@ class AdminController extends Controller
             }
             $this->auditLog($request, 'config', 'update', ['target_type' => 'config']);
             return $this->success(null, '配置已更新');
+        } catch (\Exception $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    public function payDiagnostics(Request $request)
+    {
+        /** @var \App\Services\PaymentDiagnosticsService $svc */
+        $svc = app(\App\Services\PaymentDiagnosticsService::class);
+        return $this->success($svc->getReport());
+    }
+
+    public function payTestCallbackVerify(Request $request)
+    {
+        $this->validate($request, [
+            'channel' => 'required|in:wechat,alipay,mock',
+            'payload' => 'required|array',
+        ]);
+
+        try {
+            /** @var \App\Services\PaymentDiagnosticsService $svc */
+            $svc = app(\App\Services\PaymentDiagnosticsService::class);
+            $result = $svc->testCallbackVerify(
+                $request->input('channel'),
+                $request->input('payload')
+            );
+            $this->auditLog($request, 'config', 'pay_test_verify', [
+                'target_type' => 'config',
+                'detail' => ['channel' => $request->input('channel'), 'verified' => $result['verified']],
+            ]);
+            return $this->success($result);
         } catch (\Exception $e) {
             return $this->error($e->getMessage(), 422);
         }

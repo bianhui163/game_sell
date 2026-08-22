@@ -142,11 +142,22 @@ class UserService
             throw new \Exception('真实姓名格式不正确');
         }
 
-        $last4 = substr($idCard, -4);
-        $exists = User::where('id_card_last4', $last4)
+        $hash = hash('sha256', $idCard);
+        $exists = User::where('id_card_hash', $hash)
             ->where('is_real_name', 1)
             ->where('id', '!=', $userId)
             ->exists();
+        if (!$exists) {
+            // 兼容尚未回填 hash 的老数据：仍用 last4 做弱校验
+            $last4 = substr($idCard, -4);
+            $exists = User::where('id_card_last4', $last4)
+                ->where('is_real_name', 1)
+                ->where('id', '!=', $userId)
+                ->where(function ($q) {
+                    $q->whereNull('id_card_hash')->orWhere('id_card_hash', '');
+                })
+                ->exists();
+        }
         if ($exists) {
             throw new \Exception('该身份证已被其他账号绑定');
         }
@@ -162,7 +173,8 @@ class UserService
 
         $user->real_name = $realName;
         $user->id_card = encrypt($idCard);
-        $user->id_card_last4 = $last4;
+        $user->id_card_last4 = substr($idCard, -4);
+        $user->id_card_hash = $hash;
         $user->is_real_name = 1;
         $user->real_name_time = now();
         if (\Illuminate\Support\Facades\Schema::hasColumn('t_user', 'is_minor')) {
@@ -215,9 +227,53 @@ class UserService
         return null;
     }
 
-    public function setPayPassword(int $userId, string $payPassword): User
+    /**
+     * 校验支付密码（余额支付 / 提现等场景）
+     */
+    public function assertPayPassword(int $userId, ?string $payPassword): void
     {
         $user = User::findOrFail($userId);
+
+        if (empty($user->pay_password)) {
+            throw new \Exception('请先设置支付密码');
+        }
+
+        if ($payPassword === null || $payPassword === '') {
+            throw new \Exception('请输入支付密码');
+        }
+
+        if (!Hash::check($payPassword, $user->pay_password)) {
+            throw new \Exception('支付密码错误');
+        }
+    }
+
+    /**
+     * 首次设置可直接写入；已设置则必须提供原支付密码或短信验证码
+     */
+    public function setPayPassword(
+        int $userId,
+        string $payPassword,
+        ?string $oldPayPassword = null,
+        ?string $smsCode = null
+    ): User {
+        $user = User::findOrFail($userId);
+
+        if (!empty($user->pay_password)) {
+            $verified = false;
+            if ($oldPayPassword !== null && $oldPayPassword !== '' && Hash::check($oldPayPassword, $user->pay_password)) {
+                $verified = true;
+            }
+            if (!$verified && $smsCode !== null && $smsCode !== '') {
+                /** @var SmsService $sms */
+                $sms = app(SmsService::class);
+                $sms->verifyCode($user->phone, $smsCode, 'pay_password');
+                $verified = true;
+            }
+            if (!$verified) {
+                throw new \Exception('修改支付密码需验证原支付密码或短信验证码');
+            }
+        }
+
         $user->pay_password = Hash::make($payPassword);
         $user->save();
         return $user;

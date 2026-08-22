@@ -94,13 +94,22 @@
         </div>
       </div>
 
-      <!-- 步骤2：人脸核验（模拟） -->
+      <!-- 步骤2：人脸核验 -->
       <div v-if="realNameStep === 1" class="face-verify-section">
-        <el-result icon="info" title="人脸核验" sub-title="请将面部对准摄像头，完成活体检测">
+        <el-result
+          icon="info"
+          title="人脸核验"
+          :sub-title="faceVerifyMode === 'live' ? '请打开核验页完成活体检测，完成后点击「提交认证」' : '开发模式可直接提交完成实名'"
+        >
           <template #extra>
             <div class="face-verify-box">
               <el-icon :size="64" class="face-icon"><User /></el-icon>
-              <p class="face-tip">点击下方按钮开始核验</p>
+              <p v-if="faceVerifyMode === 'live'" class="face-tip">
+                请在新窗口完成人脸识别；若已关闭窗口，可
+                <el-button type="primary" link @click="openFaceVerify">重新打开核验页</el-button>
+              </p>
+              <p v-else class="face-tip">点击下方按钮提交即可完成认证</p>
+              <p v-if="facePollHint" class="face-poll-hint">{{ facePollHint }}</p>
             </div>
           </template>
         </el-result>
@@ -118,7 +127,9 @@
       <template #footer>
         <el-button @click="closeRealNameDialog">取消</el-button>
         <el-button v-if="realNameStep === 0" type="primary" @click="goToFaceVerify">下一步</el-button>
-        <el-button v-if="realNameStep === 1" type="primary" :loading="realNameSubmitting" @click="handleRealName">开始核验</el-button>
+        <el-button v-if="realNameStep === 1" type="primary" :loading="realNameSubmitting" @click="handleRealName">
+          {{ faceVerifyMode === 'live' ? '提交认证' : '完成认证' }}
+        </el-button>
         <el-button v-if="realNameStep === 2" type="primary" @click="closeRealNameDialog">完成</el-button>
       </template>
     </el-dialog>
@@ -130,7 +141,44 @@
       width="480px"
       :close-on-click-modal="false"
     >
-      <el-form ref="payPasswordFormRef" :model="payPasswordForm" :rules="payPasswordRules" label-width="100px">
+      <el-form ref="payPasswordFormRef" :model="payPasswordForm" :rules="payPasswordRules" label-width="110px">
+        <template v-if="user?.has_pay_password">
+          <el-form-item label="验证方式">
+            <el-radio-group v-model="payPasswordVerifyMode">
+              <el-radio value="old">原支付密码</el-radio>
+              <el-radio value="sms">短信验证码</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item
+            v-if="payPasswordVerifyMode === 'old'"
+            label="原支付密码"
+            prop="old_pay_password"
+          >
+            <el-input
+              v-model="payPasswordForm.old_pay_password"
+              type="password"
+              placeholder="请输入原支付密码"
+              show-password
+              maxlength="32"
+            />
+          </el-form-item>
+          <el-form-item v-else label="短信验证码" prop="sms_code">
+            <div class="sms-row">
+              <el-input
+                v-model="payPasswordForm.sms_code"
+                placeholder="请输入验证码"
+                maxlength="6"
+              />
+              <el-button
+                :disabled="smsCountdown > 0"
+                :loading="smsSending"
+                @click="sendPayPasswordSms"
+              >
+                {{ smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码' }}
+              </el-button>
+            </div>
+          </el-form-item>
+        </template>
         <el-form-item label="支付密码" prop="pay_password">
           <el-input
             v-model="payPasswordForm.pay_password"
@@ -159,7 +207,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { CircleCheckFilled, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -167,6 +216,7 @@ import api from '@/utils/api'
 import ImageUpload from '@/components/ImageUpload.vue'
 
 const authStore = useAuthStore()
+const route = useRoute()
 const user = computed(() => authStore.user)
 
 const formRef = ref(null)
@@ -184,8 +234,14 @@ const realNameForm = reactive({
 const payPasswordFormRef = ref(null)
 const payPasswordForm = reactive({
   pay_password: '',
-  pay_password2: ''
+  pay_password2: '',
+  old_pay_password: '',
+  sms_code: ''
 })
+const payPasswordVerifyMode = ref('old')
+const smsSending = ref(false)
+const smsCountdown = ref(0)
+let smsTimer = null
 
 const loading = ref(false)
 const realNameSubmitting = ref(false)
@@ -194,6 +250,10 @@ const showRealNameDialog = ref(false)
 const showPayPasswordDialog = ref(false)
 const realNameStep = ref(0)
 const faceBizToken = ref('')
+const faceVerifyMode = ref('mock')
+const faceVerifyUrl = ref('')
+const facePollHint = ref('')
+let facePollTimer = null
 
 const rules = {
   nickname: [{ required: true, message: '请输入昵称', trigger: 'blur' }]
@@ -291,6 +351,40 @@ const reset = () => {
   form.avatar = user.value?.avatar || ''
 }
 
+const stopFacePoll = () => {
+  if (facePollTimer) {
+    clearInterval(facePollTimer)
+    facePollTimer = null
+  }
+}
+
+const pollFaceStatus = async () => {
+  if (!faceBizToken.value || faceVerifyMode.value !== 'live') return
+  try {
+    const res = await api.get('/user/real-name/status', { params: { biz_token: faceBizToken.value } })
+    if (res.data?.data?.passed) {
+      facePollHint.value = '检测到核验已通过，请点击「提交认证」'
+      stopFacePoll()
+    }
+  } catch (_) {
+    // 轮询失败静默
+  }
+}
+
+const startFacePoll = () => {
+  stopFacePoll()
+  if (faceVerifyMode.value !== 'live') return
+  facePollTimer = setInterval(pollFaceStatus, 5000)
+}
+
+const openFaceVerify = () => {
+  if (!faceVerifyUrl.value) {
+    ElMessage.warning('核验链接无效，请返回上一步重新发起')
+    return
+  }
+  window.open(faceVerifyUrl.value, '_blank', 'noopener,noreferrer')
+}
+
 const goToFaceVerify = async () => {
   if (!realNameFormRef.value) return
   try {
@@ -305,9 +399,16 @@ const goToFaceVerify = async () => {
       id_card: realNameForm.id_card
     })
     faceBizToken.value = res.data?.data?.biz_token || ''
+    faceVerifyMode.value = res.data?.data?.mode || 'mock'
+    faceVerifyUrl.value = res.data?.data?.verify_url || ''
     realNameStep.value = 1
+    facePollHint.value = ''
     if (res.data?.data?.need_face === false) {
       ElMessage.info(res.data?.data?.message || '开发模式可直接完成核验')
+    } else if (faceVerifyMode.value === 'live') {
+      openFaceVerify()
+      startFacePoll()
+      ElMessage.info('请在新窗口完成人脸识别')
     }
   } catch (err) {
     ElMessage.error(err.response?.data?.message || '发起核验失败')
@@ -322,27 +423,55 @@ const closeRealNameDialog = () => {
   realNameForm.real_name = ''
   realNameForm.id_card = ''
   faceBizToken.value = ''
+  faceVerifyMode.value = 'mock'
+  faceVerifyUrl.value = ''
+  facePollHint.value = ''
+  stopFacePoll()
 }
 
 const handleRealName = async () => {
+  if (!faceBizToken.value) {
+    ElMessage.error('请先完成实名发起核验')
+    return
+  }
   realNameSubmitting.value = true
   try {
-    if (faceBizToken.value) {
-      await api.post('/user/real-name', { biz_token: faceBizToken.value })
-    } else {
-      await api.post('/user/real-name', {
-        real_name: realNameForm.real_name,
-        id_card: realNameForm.id_card
-      })
-    }
+    await api.post('/user/real-name', { biz_token: faceBizToken.value })
     await authStore.fetchUser()
     ElMessage.success('实名认证成功')
     realNameStep.value = 2
+    stopFacePoll()
   } catch (err) {
     ElMessage.error(err.response?.data?.message || '认证失败')
     realNameStep.value = 0
   } finally {
     realNameSubmitting.value = false
+  }
+}
+
+const sendPayPasswordSms = async () => {
+  const phone = user.value?.phone
+  if (!phone) {
+    ElMessage.warning('未绑定手机号，无法短信验证')
+    return
+  }
+  smsSending.value = true
+  try {
+    await api.post('/sms/send', { phone, scene: 'pay_password' })
+    ElMessage.success('验证码已发送')
+    smsCountdown.value = 60
+    if (smsTimer) clearInterval(smsTimer)
+    smsTimer = setInterval(() => {
+      smsCountdown.value -= 1
+      if (smsCountdown.value <= 0) {
+        clearInterval(smsTimer)
+        smsTimer = null
+      }
+    }, 1000)
+  } catch (err) {
+    ElMessage.error(err.response?.data?.message || '发送失败')
+  } finally {
+    smsSending.value = false
   }
 }
 
@@ -353,18 +482,37 @@ const handlePayPassword = async () => {
   } catch (e) {
     return
   }
+  if (user.value?.has_pay_password) {
+    if (payPasswordVerifyMode.value === 'old' && !payPasswordForm.old_pay_password) {
+      ElMessage.warning('请输入原支付密码')
+      return
+    }
+    if (payPasswordVerifyMode.value === 'sms' && !payPasswordForm.sms_code) {
+      ElMessage.warning('请输入短信验证码')
+      return
+    }
+  }
   payPasswordSubmitting.value = true
   try {
-    await api.post('/user/pay-password', {
-      pay_password: payPasswordForm.pay_password
-    })
-    ElMessage.success('支付密码设置成功')
+    const payload = { pay_password: payPasswordForm.pay_password }
+    if (user.value?.has_pay_password) {
+      if (payPasswordVerifyMode.value === 'old') {
+        payload.old_pay_password = payPasswordForm.old_pay_password
+      } else {
+        payload.sms_code = payPasswordForm.sms_code
+      }
+    }
+    await api.post('/user/pay-password', payload)
+    ElMessage.success(user.value?.has_pay_password ? '支付密码修改成功' : '支付密码设置成功')
     if (authStore.user) {
       authStore.user = { ...authStore.user, has_pay_password: true }
     }
     showPayPasswordDialog.value = false
     payPasswordForm.pay_password = ''
     payPasswordForm.pay_password2 = ''
+    payPasswordForm.old_pay_password = ''
+    payPasswordForm.sms_code = ''
+    payPasswordVerifyMode.value = 'old'
   } catch (err) {
     ElMessage.error(err.response?.data?.message || '设置失败')
   } finally {
@@ -376,6 +524,36 @@ const initForm = () => {
   form.nickname = user.value?.nickname || ''
   form.avatar = user.value?.avatar || ''
 }
+
+const resumeFaceVerifyFromQuery = async () => {
+  const token = (route.query.face_biz_token || '').toString()
+  if (!token || user.value?.is_real_name) return
+  faceBizToken.value = token
+  faceVerifyMode.value = 'live'
+  showRealNameDialog.value = true
+  realNameStep.value = 1
+  try {
+    const res = await api.get('/user/real-name/status', { params: { biz_token: token } })
+    const data = res.data?.data || {}
+    faceVerifyUrl.value = data.verify_url || ''
+    if (data.passed) {
+      facePollHint.value = '核验已通过，请点击「提交认证」'
+    } else {
+      startFacePoll()
+    }
+  } catch (_) {
+    // ignore
+  }
+}
+
+onMounted(() => {
+  resumeFaceVerifyFromQuery()
+})
+
+onBeforeUnmount(() => {
+  stopFacePoll()
+  if (smsTimer) clearInterval(smsTimer)
+})
 
 initForm()
 </script>
@@ -483,6 +661,16 @@ initForm()
   border-radius: 4px;
 }
 
+.sms-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.sms-row .el-input {
+  flex: 1;
+}
+
 .real-name-tips p {
   margin: 4px 0;
   font-size: 12px;
@@ -514,5 +702,11 @@ initForm()
   font-size: 14px;
   color: #909399;
   margin: 0;
+}
+
+.face-poll-hint {
+  font-size: 13px;
+  color: #67c23a;
+  margin: 8px 0 0;
 }
 </style>

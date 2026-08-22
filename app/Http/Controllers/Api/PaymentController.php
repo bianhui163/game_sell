@@ -29,7 +29,8 @@ class PaymentController extends Controller
     {
         $this->validate($request, [
             'order_id' => 'required|integer',
-            'pay_channel' => 'required|integer|in:1,2,3'
+            'pay_channel' => 'required|integer|in:1,2,3',
+            'pay_password' => 'required_if:pay_channel,3|nullable|string|min:6|max:32',
         ]);
 
         try {
@@ -40,7 +41,11 @@ class PaymentController extends Controller
                 return $this->error('无权操作此订单', 403);
             }
 
-            $result = $this->paymentService->createPayment($order, $request->pay_channel);
+            $result = $this->paymentService->createPayment(
+                $order,
+                (int) $request->pay_channel,
+                $request->input('pay_password')
+            );
 
             return $this->success($result, '支付订单创建成功');
         } catch (\Exception $e) {
@@ -78,14 +83,24 @@ class PaymentController extends Controller
      */
     public function callback(Request $request, string $channel)
     {
+        $channel = in_array($channel, ['wechat', 'alipay'], true) ? $channel : 'wechat';
         try {
-            $channel = in_array($channel, ['wechat', 'alipay'], true) ? $channel : 'wechat';
-            $payload = $request->all();
+            $payload = $this->paymentService->buildCallbackPayload($request, $channel);
             $result = $this->paymentService->handleVerifiedCallback($channel, $payload);
 
-            return response()->json(['code' => 200, 'message' => $result ? 'success' : 'fail']);
+            if ($channel === 'alipay') {
+                return response($result ? 'success' : 'fail', $result ? 200 : 400);
+            }
+
+            return response()->json([
+                'code' => $result ? 'SUCCESS' : 'FAIL',
+                'message' => $result ? '成功' : '失败',
+            ], $result ? 200 : 400);
         } catch (\Exception $e) {
-            return response()->json(['code' => 500, 'message' => $e->getMessage()], 400);
+            if ($channel === 'alipay') {
+                return response('fail', 400);
+            }
+            return response()->json(['code' => 'FAIL', 'message' => $e->getMessage()], 400);
         }
     }
 
@@ -128,8 +143,8 @@ class PaymentController extends Controller
     }
 
     /**
-     * 直接退款接口已废弃：请走订单退款申请/审批流程
-     * POST /orders/{id}/refund-request → 卖家/管理员审批
+     * 管理员直接退款：需二次确认文案，并写审计
+     * POST confirm_text 必须为 CONFIRM_REFUND
      */
     public function refund(Request $request)
     {
@@ -139,12 +154,25 @@ class PaymentController extends Controller
 
         $this->validate($request, [
             'order_id' => 'required|integer',
-            'reason' => 'required|string|max:200'
+            'reason' => 'required|string|max:200',
+            'confirm_text' => 'required|in:CONFIRM_REFUND',
         ]);
 
         try {
             $order = Order::findOrFail($request->order_id);
-            $result = $this->paymentService->refund($order, $request->reason);
+            $result = $this->paymentService->refund($order, $request->reason, true, false);
+            app(\App\Services\AuditLogService::class)->record(
+                $request->user()->id,
+                $request->user()->nickname ?? $request->user()->phone ?? 'admin',
+                'order',
+                'admin_refund',
+                [
+                    'target_type' => 'order',
+                    'target_id' => $order->id,
+                    'detail' => ['reason' => $request->reason, 'result' => $result],
+                ],
+                $request
+            );
             return $this->success($result, '退款成功');
         } catch (\Exception $e) {
             return $this->error($e->getMessage());
@@ -157,11 +185,12 @@ class PaymentController extends Controller
     public function withdraw(Request $request)
     {
         $this->validate($request, [
-            'amount' => 'required|numeric|min:50',
+            'amount' => 'required|numeric|min:0.01',
             'channel' => 'required|integer|in:1,2,3',
             'account' => 'required|string|max:100',
             'account_name' => 'required_if:channel,3|string|max:50',
-            'bank_name' => 'required_if:channel,3|string|max:50'
+            'bank_name' => 'required_if:channel,3|string|max:50',
+            'pay_password' => 'required|string|min:6|max:32',
         ]);
 
         try {
@@ -177,7 +206,8 @@ class PaymentController extends Controller
                 $request->channel,
                 $request->account,
                 $request->input('account_name', ''),
-                $request->input('bank_name', '')
+                $request->input('bank_name', ''),
+                $request->input('pay_password')
             );
 
             return $this->success($withdraw, '提现申请已提交');

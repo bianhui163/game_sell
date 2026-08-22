@@ -39,6 +39,12 @@ const routes = [
     meta: { title: '帮助中心' }
   },
   {
+    path: '/face-verify',
+    name: 'FaceVerify',
+    component: () => import('@/views/FaceVerify.vue'),
+    meta: { requiresAuth: true, title: '人脸核验' }
+  },
+  {
     path: '/order/create',
     name: 'OrderCreate',
     component: () => import('@/views/orders/OrderCreate.vue'),

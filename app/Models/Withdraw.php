@@ -12,6 +12,7 @@ class Withdraw extends BaseModel
         'user_id', 'amount', 'fee', 'actual_amount', 'channel', 'account',
         'account_name', 'bank_name', 'status', 'reviewer_id', 'review_time',
         'review_remark', 'arrival_time',
+        'payout_no', 'payout_status', 'payout_message', 'payout_time',
     ];
 
     protected $casts = [
@@ -20,6 +21,7 @@ class Withdraw extends BaseModel
         'actual_amount' => 'decimal:2',
         'channel' => 'integer',
         'status' => 'integer',
+        'payout_status' => 'integer',
     ];
 
     public function user()
@@ -31,7 +33,7 @@ class Withdraw extends BaseModel
     {
         switch ($this->status) {
             case 0: return '待审核';
-            case 1: return '已通过';
+            case 1: return '已通过待打款';
             case 2: return '已驳回';
             case 3: return '已到账';
             default: return '未知';

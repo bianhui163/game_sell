@@ -30,8 +30,10 @@ return [
         'expire' => 300,
         'limit_per_day' => 10,
         'limit_interval' => 60,
-        // 仅非 production + APP_DEBUG 时接口可回传验证码明文
-        'expose_in_response' => filter_var(env('SMS_EXPOSE_CODE', true), FILTER_VALIDATE_BOOLEAN),
+        // 生产强制不回传；本地默认也不回传，调试可设 SMS_EXPOSE_CODE=true
+        'expose_in_response' => (env('APP_ENV') === 'production')
+            ? false
+            : filter_var(env('SMS_EXPOSE_CODE', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'notification' => [

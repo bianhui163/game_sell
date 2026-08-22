@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\SysConfig;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Withdraw;
@@ -241,21 +242,49 @@ class FinanceService
         });
     }
 
-    public function applyWithdraw(int $userId, float $amount, int $channel, string $account, string $accountName = '', string $bankName = ''): Withdraw
+    /**
+     * @return array{min_withdraw_amount: float, withdraw_fee: float}
+     */
+    public function getWithdrawRules(): array
     {
+        SysConfig::ensureDefaults();
+        return [
+            'min_withdraw_amount' => (float) SysConfig::getValue('min_withdraw_amount', '50'),
+            'withdraw_fee' => (float) SysConfig::getValue('withdraw_fee', '0'),
+        ];
+    }
+
+    public function applyWithdraw(
+        int $userId,
+        float $amount,
+        int $channel,
+        string $account,
+        string $accountName = '',
+        string $bankName = '',
+        ?string $payPassword = null
+    ): Withdraw {
+        /** @var UserService $userService */
+        $userService = app(UserService::class);
+        $userService->assertPayPassword($userId, $payPassword);
+
         return DB::transaction(function () use ($userId, $amount, $channel, $account, $accountName, $bankName) {
             $user = User::lockForUpdate()->findOrFail($userId);
+            $rules = $this->getWithdrawRules();
+            $minAmount = $rules['min_withdraw_amount'];
+            $fee = round($rules['withdraw_fee'], 2);
 
-            if ($amount < 50) {
-                throw new \Exception('最低提现金额为50元');
+            if ($amount < $minAmount) {
+                throw new \Exception("最低提现金额为{$minAmount}元");
             }
 
             if ($user->balance < $amount) {
                 throw new \Exception('余额不足');
             }
 
-            $fee = round($amount * 0.006, 2);
-            $actualAmount = $amount - $fee;
+            $actualAmount = round($amount - $fee, 2);
+            if ($actualAmount <= 0) {
+                throw new \Exception('提现金额须大于手续费');
+            }
 
             // 申请时即扣减余额并冻结
             $user->balance = $user->balance - $amount;
@@ -278,7 +307,7 @@ class FinanceService
 
     public function approveWithdraw(int $withdrawId, int $reviewerId, bool $approved, string $remark = ''): Withdraw
     {
-        return DB::transaction(function () use ($withdrawId, $reviewerId, $approved, $remark) {
+        $withdraw = DB::transaction(function () use ($withdrawId, $reviewerId, $approved, $remark) {
             $withdraw = Withdraw::lockForUpdate()->findOrFail($withdrawId);
 
             if ($withdraw->status != 0) {
@@ -295,7 +324,7 @@ class FinanceService
             $user->frozen_amount = max(0, $user->frozen_amount - $withdraw->amount);
 
             if ($approved) {
-                // 审核通过：余额已在申请时扣减，这里只解冻
+                // 审核通过：余额已在申请时扣减，这里只解冻；打款结果见后续 payout
                 $user->save();
 
                 Transaction::create([
@@ -307,14 +336,78 @@ class FinanceService
                     'balance_after' => $user->balance,
                     'channel' => $withdraw->channel,
                     'status' => 1,
-                    'remark' => '提现成功',
+                    'remark' => '提现审批通过',
                     'operator' => 'admin',
                 ]);
             } else {
-                // 审核拒绝：将冻结金额退回余额
                 $user->balance = $user->balance + $withdraw->amount;
                 $user->save();
             }
+
+            return $withdraw->fresh();
+        });
+
+        if ($approved) {
+            $withdraw = $this->dispatchPayout($withdraw);
+        }
+
+        return $withdraw;
+    }
+
+    /**
+     * 发起/重试打款
+     */
+    public function dispatchPayout(Withdraw $withdraw): Withdraw
+    {
+        if ((int) $withdraw->status === 3) {
+            return $withdraw;
+        }
+        if ((int) $withdraw->status !== 1) {
+            throw new \Exception('仅「已通过待打款」的提现可发起打款');
+        }
+
+        /** @var WithdrawPayoutService $payout */
+        $payout = app(WithdrawPayoutService::class);
+        $result = $payout->payout($withdraw);
+
+        $withdraw->payout_message = $result['message'] ?? '';
+        $withdraw->payout_no = $result['payout_no'] ?? $withdraw->payout_no;
+        $withdraw->payout_status = !empty($result['ok']) && (int) ($result['status'] ?? 0) === 3 ? 2 : (!empty($result['ok']) ? 1 : 3);
+        $withdraw->status = (int) ($result['status'] ?? 1);
+        if ((int) $withdraw->status === 3) {
+            $withdraw->arrival_time = now();
+            $withdraw->payout_time = now();
+            $withdraw->payout_status = 2;
+        }
+        $withdraw->save();
+
+        return $withdraw->fresh();
+    }
+
+    /**
+     * 人工确认到账（manual 模式）
+     */
+    public function markWithdrawPaid(int $withdrawId, int $operatorId, string $remark = ''): Withdraw
+    {
+        return DB::transaction(function () use ($withdrawId, $operatorId, $remark) {
+            $withdraw = Withdraw::lockForUpdate()->findOrFail($withdrawId);
+            if ((int) $withdraw->status === 2) {
+                throw new \Exception('已驳回的提现不能标记到账');
+            }
+            if ((int) $withdraw->status === 3) {
+                return $withdraw;
+            }
+            if ((int) $withdraw->status !== 1) {
+                throw new \Exception('请先审批通过再标记到账');
+            }
+
+            $withdraw->status = 3;
+            $withdraw->payout_status = 2;
+            $withdraw->payout_time = now();
+            $withdraw->arrival_time = now();
+            $withdraw->payout_no = $withdraw->payout_no ?: ('MANUAL' . $withdraw->id);
+            $withdraw->payout_message = $remark !== '' ? $remark : ('人工确认到账 by#' . $operatorId);
+            $withdraw->save();
 
             return $withdraw;
         });
@@ -368,7 +461,7 @@ class FinanceService
     {
         $query = Withdraw::with(['user:id,nickname,phone']);
 
-        if (!empty($filters['status'])) {
+        if (array_key_exists('status', $filters) && $filters['status'] !== '' && $filters['status'] !== null) {
             $query->where('status', $filters['status']);
         }
 

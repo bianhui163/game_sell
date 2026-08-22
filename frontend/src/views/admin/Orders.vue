@@ -549,14 +549,23 @@ const handleForceFinish = () => {
 
 const handleForceCancel = () => {
   if (!orderDetail.value) return
-  ElMessageBox.confirm('确定要强制取消该订单吗？此操作不可撤销。', '强制取消', {
+  const paid = Number(orderDetail.value.pay_status) === 1
+  const tip = paid
+    ? '该订单已支付，强制取消将发起原路退款并解锁账号。请在下方输入 CONFIRM_CANCEL 确认。'
+    : '确定强制取消该订单？请在下方输入 CONFIRM_CANCEL 确认。'
+  ElMessageBox.prompt(tip, '强制取消（二次确认）', {
     type: 'warning',
-    confirmButtonText: '确定',
-    cancelButtonText: '取消'
-  }).then(async () => {
+    confirmButtonText: '确认取消并退款',
+    cancelButtonText: '返回',
+    inputPattern: /^CONFIRM_CANCEL$/,
+    inputErrorMessage: '请输入 CONFIRM_CANCEL',
+    inputPlaceholder: 'CONFIRM_CANCEL'
+  }).then(async ({ value }) => {
     try {
-      await api.post(`/admin/orders/${orderDetail.value.id}/force-cancel`)
-      ElMessage.success('已强制取消订单')
+      await api.post(`/admin/orders/${orderDetail.value.id}/force-cancel`, {
+        confirm_text: value
+      })
+      ElMessage.success(paid ? '已取消订单并处理退款' : '已强制取消订单')
       fetchOrders()
       openDetail({ id: orderDetail.value.id })
     } catch (e) {

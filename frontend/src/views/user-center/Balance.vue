@@ -151,18 +151,19 @@
     <!-- 提现弹窗 -->
     <el-dialog v-model="showWithdrawDialog" title="提现" width="480px" :close-on-click-modal="false">
       <el-alert type="warning" :closable="false" class="mb-4">
-        提现申请提交后由管理员审核，最低提现金额 50 元
+        提现申请提交后由管理员审核，最低提现金额 {{ minWithdrawAmount }} 元
+        <span v-if="withdrawFee > 0">，手续费 {{ withdrawFee }} 元/笔</span>
       </el-alert>
       <el-form ref="withdrawFormRef" :model="withdrawForm" :rules="withdrawRules" label-width="100px">
         <el-form-item label="提现金额" prop="amount">
           <el-input-number
             v-model="withdrawForm.amount"
-            :min="50"
+            :min="minWithdrawAmount"
             :precision="2"
             :step="100"
             style="width: 200px"
           />
-          <span class="ml-2 text-gray-500">元（最低50元）</span>
+          <span class="ml-2 text-gray-500">元（最低{{ minWithdrawAmount }}元）</span>
         </el-form-item>
         <el-form-item label="提现方式" prop="channel">
           <el-radio-group v-model="withdrawForm.channel">
@@ -177,6 +178,15 @@
         <el-form-item v-if="withdrawForm.channel === 3" label="开户行" prop="bank_name">
           <el-input v-model="withdrawForm.bank_name" placeholder="请输入开户行" />
         </el-form-item>
+        <el-form-item label="支付密码" prop="pay_password">
+          <el-input
+            v-model="withdrawForm.pay_password"
+            type="password"
+            placeholder="请输入支付密码"
+            show-password
+            maxlength="32"
+          />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="showWithdrawDialog = false">取消</el-button>
@@ -189,7 +199,7 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Wallet } from '@element-plus/icons-vue'
 import api from '@/utils/api'
@@ -204,12 +214,16 @@ const rechargeSubmitting = ref(false)
 const withdrawSubmitting = ref(false)
 const quickAmount = ref('')
 
+const minWithdrawAmount = computed(() => Number(balanceInfo.value.min_withdraw_amount) || 50)
+const withdrawFee = computed(() => Number(balanceInfo.value.withdraw_fee) || 0)
+
 const rechargeForm = reactive({ amount: 100, pay_channel: 1 })
 const withdrawForm = reactive({
   amount: 100,
   channel: 1,
   account: '',
-  bank_name: ''
+  bank_name: '',
+  pay_password: ''
 })
 
 const rechargeRules = {
@@ -221,6 +235,7 @@ const withdrawRules = {
   amount: [{ required: true, message: '请输入提现金额', trigger: 'blur' }],
   channel: [{ required: true, message: '请选择提现方式', trigger: 'change' }],
   account: [{ required: true, message: '请输入收款账号', trigger: 'blur' }],
+  pay_password: [{ required: true, message: '请输入支付密码', trigger: 'blur' }],
   bank_name: [{
     validator: (rule, value, callback) => {
       if (withdrawForm.channel === 3 && !value) {
@@ -343,8 +358,12 @@ const handleRecharge = async () => {
 }
 
 const handleWithdraw = async () => {
-  if (!withdrawForm.amount || withdrawForm.amount < 50) {
-    ElMessage.warning('最低提现金额 50 元')
+  if (!withdrawForm.amount || withdrawForm.amount < minWithdrawAmount.value) {
+    ElMessage.warning(`最低提现金额 ${minWithdrawAmount.value} 元`)
+    return
+  }
+  if (!withdrawForm.pay_password) {
+    ElMessage.warning('请输入支付密码')
     return
   }
   withdrawSubmitting.value = true
@@ -354,6 +373,7 @@ const handleWithdraw = async () => {
     ElMessage.success('提现申请已提交，请等待审核')
     withdrawForm.account = ''
     withdrawForm.bank_name = ''
+    withdrawForm.pay_password = ''
     fetchBalance()
   } catch (e) {
     ElMessage.error(e.response?.data?.message || '提现失败')

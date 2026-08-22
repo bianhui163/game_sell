@@ -50,6 +50,7 @@ class OrderController extends Controller
         $this->validate($request, [
             'channel_order_no' => 'sometimes|string',
             'pay_channel' => 'sometimes|integer|in:1,2,3',
+            'pay_password' => 'required_if:pay_channel,3|nullable|string|min:6|max:32',
         ]);
 
         try {
@@ -61,7 +62,8 @@ class OrderController extends Controller
             $result = $this->orderService->pay(
                 $id,
                 $request->input('channel_order_no', ''),
-                $request->input('pay_channel')
+                $request->input('pay_channel'),
+                $request->input('pay_password')
             );
 
             // 第三方返回支付参数；余额返回订单
@@ -240,6 +242,19 @@ class OrderController extends Controller
             }
 
             return $this->success($transfer, '换绑信息已提交');
+        } catch (\Exception $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    /**
+     * 查看订单账号凭证（买家换绑后 / 管理员验号）
+     */
+    public function credentials(Request $request, int $id)
+    {
+        try {
+            $data = $this->orderService->revealCredentials($id, $request->user());
+            return $this->success($data, '凭证已下发，请妥善保管');
         } catch (\Exception $e) {
             return $this->error($e->getMessage(), 422);
         }

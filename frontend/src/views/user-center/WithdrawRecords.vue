@@ -77,12 +77,12 @@ const getChannelText = (channel) => {
 }
 
 const getStatusText = (status) => {
-  const map = { 0: '待审核', 1: '已通过', 2: '已驳回' }
+  const map = { 0: '待审核', 1: '已通过待打款', 2: '已驳回', 3: '已到账' }
   return map[status] || '未知'
 }
 
 const getStatusType = (status) => {
-  const map = { 0: 'warning', 1: 'success', 2: 'danger' }
+  const map = { 0: 'warning', 1: 'primary', 2: 'danger', 3: 'success' }
   return map[status] || 'info'
 }
 

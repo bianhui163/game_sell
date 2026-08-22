@@ -16,19 +16,22 @@ class OrderService
     protected CreditService $creditService;
     protected RiskControlService $riskControlService;
     protected MessageService $messageService;
+    protected PaymentService $paymentService;
 
     public function __construct(
         AccountService $accountService,
         FinanceService $financeService,
         CreditService $creditService,
         RiskControlService $riskControlService,
-        MessageService $messageService
+        MessageService $messageService,
+        PaymentService $paymentService
     ) {
         $this->accountService = $accountService;
         $this->financeService = $financeService;
         $this->creditService = $creditService;
         $this->riskControlService = $riskControlService;
         $this->messageService = $messageService;
+        $this->paymentService = $paymentService;
     }
 
     public function create(int $buyerId, int $accountId, array $data): Order
@@ -116,7 +119,7 @@ class OrderService
      * 仅支持余额即时支付；微信/支付宝请走 PaymentService::createPayment + 回调
      * @return Order|array 余额返回 Order；第三方返回支付参数数组
      */
-    public function pay(int $orderId, string $channelOrderNo = '', ?int $payChannel = null)
+    public function pay(int $orderId, string $channelOrderNo = '', ?int $payChannel = null, ?string $payPassword = null)
     {
         $order = Order::findOrFail($orderId);
 
@@ -136,6 +139,10 @@ class OrderService
             $paymentService = app(PaymentService::class);
             return $paymentService->createPayment($order, $channel);
         }
+
+        /** @var UserService $userService */
+        $userService = app(UserService::class);
+        $userService->assertPayPassword($order->buyer_id, $payPassword);
 
         return DB::transaction(function () use ($orderId, $channel) {
             $order = Order::lockForUpdate()->findOrFail($orderId);
@@ -338,7 +345,7 @@ class OrderService
     }
 
     /**
-     * 卖家同意退款
+     * 卖家同意退款（统一走渠道退款 + 财务记账）
      */
     public function approveRefund(int $orderId, int $sellerId): Order
     {
@@ -348,17 +355,15 @@ class OrderService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($order->refund_status !== 0) {
+            if ((int) $order->refund_status !== 0) {
                 throw new \Exception('退款申请已处理');
             }
 
-            $order->refund_status = 1;
-            $order->status = Order::STATUS_REFUNDED;
-            $order->save();
-
-            $this->financeService->refund($order);
+            $reason = $order->refund_reason ?: '卖家同意退款';
+            $this->paymentService->refund($order, $reason, true, true);
             $this->accountService->unlock($order->account_id);
 
+            $order = $order->fresh();
             $this->messageService->sendOrder($order->buyer_id, 1, '退款成功', "卖家已同意退款，订单{$order->order_no}退款已到账", $order->id);
 
             return $order;
@@ -477,13 +482,19 @@ class OrderService
                     $this->financeService->compensate($order, $compensateAmount);
                 }
             } elseif ($verdict == 1) {
-                $order->status = Order::STATUS_REFUNDED;
-                $this->financeService->refund($order);
+                // 全额退款：走统一渠道退款
+                $this->paymentService->refund($order, '申诉裁决全额退款', true, false);
+                $this->accountService->unlock($order->account_id);
+                $order = $order->fresh();
             } elseif ($verdict == 2) {
+                // 部分退款：暂仅财务记账（渠道部分退待对接 SDK）
                 $order->status = Order::STATUS_REFUNDED;
                 $order->remark = '部分退款：' . $verdictAmount;
+                $order->refund_status = 1;
+                $order->refund_reason = '申诉裁决部分退款';
                 $order->save();
                 $this->financeService->partialRefund($order, $verdictAmount);
+                $this->accountService->unlock($order->account_id);
             } elseif ($verdict == 4) {
                 $this->creditService->addLog($order->seller_id, 6, '保证金扣除', -5, 'appeal', $appealId);
             } else {
@@ -590,5 +601,85 @@ class OrderService
         }
 
         return $count;
+    }
+
+    /**
+     * 订单阶段安全下发账号凭证（密码解密 + 审计）
+     */
+    public function revealCredentials(int $orderId, User $actor): array
+    {
+        $order = Order::with('account')->findOrFail($orderId);
+
+        if ((int) $order->pay_status !== 1) {
+            throw new \Exception('订单未支付，无法查看账号凭证');
+        }
+
+        $isBuyer = (int) $actor->id === (int) $order->buyer_id;
+        $isAdmin = (int) $actor->role === 3;
+
+        $buyerStatuses = [
+            Order::STATUS_PENDING_BIND,
+            Order::STATUS_PENDING_CONFIRM,
+            Order::STATUS_COMPLETED,
+        ];
+        $adminStatuses = [
+            Order::STATUS_PENDING_INSPECT,
+            Order::STATUS_INSPECTED,
+            Order::STATUS_INSPECT_MISMATCH,
+            Order::STATUS_PENDING_BIND,
+            Order::STATUS_PENDING_CONFIRM,
+            Order::STATUS_COMPLETED,
+            Order::STATUS_APPEAL,
+        ];
+
+        if ($isAdmin) {
+            if (!in_array((int) $order->status, $adminStatuses, true)) {
+                throw new \Exception('当前订单状态不允许查看凭证');
+            }
+        } elseif ($isBuyer) {
+            if (!in_array((int) $order->status, $buyerStatuses, true)) {
+                throw new \Exception('验号通过并进入换绑后才可查看账号密码');
+            }
+        } else {
+            throw new \Exception('无权查看该订单凭证');
+        }
+
+        $account = $order->account;
+        if (!$account) {
+            throw new \Exception('关联账号不存在');
+        }
+
+        $password = '';
+        try {
+            $password = decrypt($account->password);
+        } catch (\Throwable $e) {
+            // 兼容历史明文
+            $password = (string) $account->password;
+        }
+
+        app(AuditLogService::class)->record(
+            (int) $actor->id,
+            $actor->nickname ?? $actor->phone ?? 'user',
+            'order',
+            'reveal_credentials',
+            [
+                'target_type' => 'order',
+                'target_id' => $order->id,
+                'detail' => [
+                    'account_id' => $account->id,
+                    'actor_role' => $actor->role,
+                ],
+            ]
+        );
+
+        return [
+            'order_id' => $order->id,
+            'order_no' => $order->order_no,
+            'game_name' => $account->game_name,
+            'server_name' => $account->server_name,
+            'role_name' => $account->role_name,
+            'password' => $password,
+            'revealed_at' => now()->toDateTimeString(),
+        ];
     }
 }

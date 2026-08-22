@@ -288,6 +288,17 @@
               </el-button>
 
               <el-button
+                v-if="canRevealCredentials"
+                type="success"
+                size="large"
+                class="w-full mb-2"
+                :loading="credentialsLoading"
+                @click="handleRevealCredentials"
+              >
+                查看账号密码
+              </el-button>
+
+              <el-button
                 v-if="order.status === 30"
                 type="success"
                 size="large"
@@ -471,6 +482,46 @@ const canClaimCompensate = computed(() => {
   return fee > 0 && [40, 50].includes(order.value.status)
 })
 
+const isAdmin = computed(() => Number(authStore.user?.role) === 3)
+const canRevealCredentials = computed(() => {
+  if (!order.value || Number(order.value.pay_status) !== 1) return false
+  const status = Number(order.value.status)
+  if (isAdmin.value) {
+    return [10, 15, 16, 20, 30, 40, 50].includes(status)
+  }
+  if (isBuyer.value) {
+    return [20, 30, 40].includes(status)
+  }
+  return false
+})
+const credentialsLoading = ref(false)
+
+const handleRevealCredentials = async () => {
+  try {
+    await ElMessageBox.confirm(
+      '账号密码仅用于本订单交割，请勿泄露。查看行为将被审计记录。',
+      '查看账号密码',
+      { type: 'warning', confirmButtonText: '确认查看', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  credentialsLoading.value = true
+  try {
+    const res = await api.get(`/orders/${route.params.id}/credentials`)
+    const data = res.data?.data || {}
+    await ElMessageBox.alert(
+      `游戏：${data.game_name || '-'}\n区服：${data.server_name || '-'}\n角色：${data.role_name || '-'}\n密码：${data.password || '-'}`,
+      '账号凭证',
+      { confirmButtonText: '已抄录' }
+    )
+  } catch (e) {
+    ElMessage.error(e.response?.data?.message || '获取凭证失败')
+  } finally {
+    credentialsLoading.value = false
+  }
+}
+
 const loading = ref(true)
 const showPayModal = ref(false)
 const pendingPayInfo = ref(null)
@@ -585,9 +636,26 @@ const startPayPoll = () => {
 
 const payWithChannel = async (channel) => {
   try {
-    const response = await api.post(`/orders/${route.params.id}/pay`, {
-      pay_channel: channel
-    })
+    let payPassword
+    if (channel === 3) {
+      try {
+        const { value } = await ElMessageBox.prompt('请输入支付密码', '余额支付', {
+          confirmButtonText: '确认支付',
+          cancelButtonText: '取消',
+          inputType: 'password',
+          inputPlaceholder: '支付密码',
+          inputValidator: (v) => (!!v && String(v).length >= 6) || '请输入至少6位支付密码'
+        })
+        payPassword = value
+      } catch {
+        return
+      }
+    }
+
+    const payload = { pay_channel: channel }
+    if (payPassword) payload.pay_password = payPassword
+
+    const response = await api.post(`/orders/${route.params.id}/pay`, payload)
     const data = response.data?.data || {}
 
     if (channel === 3 || Number(data.pay_status) === 1) {

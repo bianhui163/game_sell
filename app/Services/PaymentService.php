@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Models\Transaction;
 use App\Models\SysConfig;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -43,7 +44,7 @@ class PaymentService
      * 余额：即时扣款并更新订单
      * 微信/支付宝：仅创建支付单，待回调后入账
      */
-    public function createPayment(Order $order, int $payChannel): array
+    public function createPayment(Order $order, int $payChannel, ?string $payPassword = null): array
     {
         if ($order->status !== Order::STATUS_PENDING_PAY) {
             throw new \Exception('订单状态异常');
@@ -65,14 +66,18 @@ class PaymentService
             case Order::PAY_ALIPAY:
                 return $this->gateway->createAlipay($order, $payOrderNo);
             case Order::PAY_BALANCE:
-                return $this->payWithBalance($order);
+                return $this->payWithBalance($order, $payPassword);
             default:
                 throw new \Exception('支付方式不正确');
         }
     }
 
-    protected function payWithBalance(Order $order): array
+    protected function payWithBalance(Order $order, ?string $payPassword = null): array
     {
+        /** @var UserService $userService */
+        $userService = app(UserService::class);
+        $userService->assertPayPassword($order->buyer_id, $payPassword);
+
         $buyer = User::findOrFail($order->buyer_id);
 
         if ($buyer->balance < $order->pay_amount) {
@@ -307,16 +312,103 @@ class PaymentService
             throw new \Exception('签名校验失败');
         }
 
-        $payOrderNo = (string) ($payload['pay_order_no'] ?? '');
-        $channelOrderNo = (string) ($payload['channel_order_no'] ?? ('CH' . time()));
-        $amount = (float) ($payload['amount'] ?? 0);
+        $normalized = $this->normalizeCallbackBusinessFields($channel, $payload);
+
+        $payOrderNo = (string) ($normalized['pay_order_no'] ?? '');
+        $channelOrderNo = (string) ($normalized['channel_order_no'] ?? ('CH' . time()));
+        $amount = (float) ($normalized['amount'] ?? 0);
         $payChannel = $channel === 'alipay' ? Order::PAY_ALIPAY : Order::PAY_WECHAT;
+
+        if ($payOrderNo === '') {
+            throw new \Exception('回调缺少商户单号');
+        }
 
         if (strpos($payOrderNo, 'REC') === 0) {
             return $this->handleRechargeCallback($payOrderNo, $channelOrderNo, $amount, $payChannel);
         }
 
         return $this->handlePaymentCallback($payOrderNo, $channelOrderNo, $amount, $payChannel);
+    }
+
+    /**
+     * 从 HTTP 请求组装验签 + 业务字段（微信 V3 需 headers + raw body）
+     */
+    public function buildCallbackPayload(Request $request, string $channel): array
+    {
+        $channel = strtolower($channel);
+        if ($channel === 'wechat') {
+            $body = (string) $request->getContent();
+            $payload = [
+                'timestamp' => (string) $request->header('Wechatpay-Timestamp', $request->header('WECHATPAY-TIMESTAMP', '')),
+                'nonce' => (string) $request->header('Wechatpay-Nonce', $request->header('WECHATPAY-NONCE', '')),
+                'signature' => (string) $request->header('Wechatpay-Signature', $request->header('WECHATPAY-SIGNATURE', '')),
+                'serial' => (string) $request->header('Wechatpay-Serial', $request->header('WECHATPAY-SERIAL', '')),
+                'body' => $body,
+            ];
+            $json = json_decode($body, true);
+            if (is_array($json)) {
+                $payload = array_merge($payload, $json);
+                if (!empty($json['resource']) && is_array($json['resource'])) {
+                    $decrypted = $this->gateway->decryptWechatResource($json['resource']);
+                    if ($decrypted) {
+                        $payload['resource_decrypted'] = $decrypted;
+                        if (!empty($decrypted['out_trade_no'])) {
+                            $payload['out_trade_no'] = $decrypted['out_trade_no'];
+                        }
+                        if (!empty($decrypted['transaction_id'])) {
+                            $payload['transaction_id'] = $decrypted['transaction_id'];
+                        }
+                        if (isset($decrypted['amount']['total'])) {
+                            $payload['amount_total'] = $decrypted['amount']['total'];
+                        }
+                    }
+                }
+            }
+            return array_merge($payload, $request->all());
+        }
+
+        return $request->all();
+    }
+
+    protected function normalizeCallbackBusinessFields(string $channel, array $payload): array
+    {
+        $channel = strtolower($channel);
+        $out = $payload;
+
+        if ($channel === 'wechat') {
+            $decrypted = $payload['resource_decrypted'] ?? null;
+            if (is_array($decrypted)) {
+                $out['pay_order_no'] = $decrypted['out_trade_no'] ?? ($out['pay_order_no'] ?? '');
+                $out['channel_order_no'] = $decrypted['transaction_id'] ?? ($out['channel_order_no'] ?? '');
+                if (isset($decrypted['amount']['total'])) {
+                    $out['amount'] = ((int) $decrypted['amount']['total']) / 100;
+                }
+            } else {
+                $out['pay_order_no'] = $payload['out_trade_no'] ?? ($payload['pay_order_no'] ?? '');
+                $out['channel_order_no'] = $payload['transaction_id'] ?? ($payload['channel_order_no'] ?? '');
+                if (isset($payload['amount_total'])) {
+                    $out['amount'] = ((int) $payload['amount_total']) / 100;
+                }
+            }
+        }
+
+        if ($channel === 'alipay') {
+            $out['pay_order_no'] = $payload['out_trade_no'] ?? ($payload['pay_order_no'] ?? '');
+            $out['channel_order_no'] = $payload['trade_no'] ?? ($payload['channel_order_no'] ?? '');
+            $out['amount'] = $payload['total_amount'] ?? ($payload['amount'] ?? 0);
+        }
+
+        if (empty($out['pay_order_no']) && !empty($payload['pay_order_no'])) {
+            $out['pay_order_no'] = $payload['pay_order_no'];
+        }
+        if (empty($out['channel_order_no']) && !empty($payload['channel_order_no'])) {
+            $out['channel_order_no'] = $payload['channel_order_no'];
+        }
+        if (!isset($out['amount']) && isset($payload['amount'])) {
+            $out['amount'] = $payload['amount'];
+        }
+
+        return $out;
     }
 
     protected function notifyPaid(Order $order): void
@@ -341,38 +433,59 @@ class PaymentService
         }
     }
 
-    public function refund(Order $order, string $reason = ''): array
+    /**
+     * 渠道退款 + 财务记账（统一入口）
+     *
+     * @param  bool  $markRefunded  是否将订单置为已退款（强制取消场景可设 false，仅记账+渠道退）
+     * @param  bool  $strictStatus  是否校验可退款状态（强制取消/申诉可放宽）
+     */
+    public function refund(Order $order, string $reason = '', bool $markRefunded = true, bool $strictStatus = true): array
     {
-        return DB::transaction(function () use ($order, $reason) {
+        return DB::transaction(function () use ($order, $reason, $markRefunded, $strictStatus) {
             $order = Order::lockForUpdate()->findOrFail($order->id);
 
-            $refundableStatuses = [
-                Order::STATUS_PENDING_INSPECT,
-                Order::STATUS_INSPECT_MISMATCH,
-                Order::STATUS_PENDING_BIND,
-            ];
-            if (!in_array((int) $order->status, $refundableStatuses, true)) {
-                throw new \Exception('当前订单状态无法退款');
+            if ((int) $order->pay_status !== 1) {
+                throw new \Exception('订单未支付，无需退款');
+            }
+
+            if ($strictStatus) {
+                $refundableStatuses = [
+                    Order::STATUS_PENDING_INSPECT,
+                    Order::STATUS_INSPECTED,
+                    Order::STATUS_INSPECT_MISMATCH,
+                    Order::STATUS_PENDING_BIND,
+                    Order::STATUS_PENDING_CONFIRM,
+                    Order::STATUS_APPEAL,
+                ];
+                if (!in_array((int) $order->status, $refundableStatuses, true)) {
+                    throw new \Exception('当前订单状态无法退款');
+                }
+            }
+
+            if (in_array((int) $order->status, [Order::STATUS_REFUNDED, Order::STATUS_CANCELLED], true)
+                && (int) $order->refund_status === 1) {
+                throw new \Exception('订单已退款，请勿重复操作');
             }
 
             $already = Transaction::where('order_no', $order->order_no)
                 ->where('type', Transaction::TYPE_REFUND)
                 ->where('status', 1)
                 ->exists();
-            if ($already || (int) $order->status === Order::STATUS_REFUNDED) {
+            if ($already) {
                 throw new \Exception('订单已退款，请勿重复操作');
             }
 
             $refundNo = 'REF' . date('YmdHis') . str_pad((string) mt_rand(0, 9999), 4, '0', STR_PAD_LEFT);
-            $result = ['amount' => (float) $order->pay_amount, 'status' => 'success'];
+            $result = ['amount' => (float) $order->pay_amount, 'status' => 'success', 'refund_no' => $refundNo];
 
+            // 非余额：先走渠道退款，再记财务流水（避免只记账不退渠道）
             if ((int) $order->pay_channel !== Order::PAY_BALANCE) {
                 switch ((int) $order->pay_channel) {
                     case Order::PAY_WECHAT:
-                        $result = $this->gateway->refundWechat($order, $refundNo);
+                        $result = array_merge($result, $this->gateway->refundWechat($order, $refundNo));
                         break;
                     case Order::PAY_ALIPAY:
-                        $result = $this->gateway->refundAlipay($order, $refundNo);
+                        $result = array_merge($result, $this->gateway->refundAlipay($order, $refundNo));
                         break;
                     default:
                         throw new \Exception('支付渠道异常');
@@ -381,9 +494,11 @@ class PaymentService
 
             $this->financeService->refund($order);
 
-            $order->status = Order::STATUS_REFUNDED;
             $order->refund_status = 1;
-            $order->refund_reason = $reason ?: '用户申请退款';
+            $order->refund_reason = $reason ?: ($order->refund_reason ?: '订单退款');
+            if ($markRefunded) {
+                $order->status = Order::STATUS_REFUNDED;
+            }
             $order->save();
 
             return $result;

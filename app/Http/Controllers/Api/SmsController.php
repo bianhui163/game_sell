@@ -25,7 +25,7 @@ class SmsController extends Controller
     {
         $this->validate($request, [
             'phone' => 'required|string|max:11',
-            'scene' => 'string|in:login,register,real_name,reset_password'
+            'scene' => 'string|in:login,register,real_name,reset_password,pay_password'
         ]);
 
         try {
@@ -48,7 +48,7 @@ class SmsController extends Controller
         $this->validate($request, [
             'phone' => 'required|string|max:11',
             'code' => 'required|string|size:6',
-            'scene' => 'string|in:login,register,real_name,reset_password'
+            'scene' => 'string|in:login,register,real_name,reset_password,pay_password'
         ]);
 
         try {

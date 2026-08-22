@@ -79,6 +79,7 @@ Route::prefix('v1')->group(function () {
             Route::put('/profile', [UserController::class, 'updateProfile']);
             Route::post('/real-name', [UserController::class, 'realName']);
             Route::post('/real-name/start', [UserController::class, 'realNameStart']);
+            Route::get('/real-name/status', [UserController::class, 'realNameStatus']);
             Route::get('/credit', [UserController::class, 'credit']);
             Route::post('/pay-password', [UserController::class, 'setPayPassword']);
         });
@@ -117,6 +118,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/buyer', [OrderController::class, 'buyerOrders']);
             Route::get('/seller', [OrderController::class, 'sellerOrders']);
             Route::get('/{id}', [OrderController::class, 'show']);
+            Route::get('/{id}/credentials', [OrderController::class, 'credentials']);
             Route::post('/{id}/pay', [OrderController::class, 'pay']);
             Route::post('/{id}/cancel', [OrderController::class, 'cancel']);
             Route::post('/{id}/confirm', [OrderController::class, 'confirm']);
@@ -225,6 +227,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/finance/stats', [AdminController::class, 'financeStats'])->middleware('permission:finance.view');
             Route::get('/withdraws', [AdminController::class, 'withdrawList'])->middleware('permission:finance.view');
             Route::post('/withdraws/{id}/approve', [AdminController::class, 'approveWithdraw'])->middleware('permission:finance.withdraw');
+            Route::post('/withdraws/{id}/mark-paid', [AdminController::class, 'markWithdrawPaid'])->middleware('permission:finance.withdraw');
+            Route::post('/withdraws/{id}/retry-payout', [AdminController::class, 'retryWithdrawPayout'])->middleware('permission:finance.withdraw');
 
             Route::post('/orders/expire', [AdminController::class, 'expireOrders'])->middleware('permission:order.operate');
             Route::post('/orders/{id}/force-inspect', [AdminController::class, 'forceInspect'])->middleware('permission:order.operate');
@@ -285,6 +289,8 @@ Route::prefix('v1')->group(function () {
             // 系统设置
             Route::get('/configs', [AdminController::class, 'getConfigs'])->middleware('permission:system.config');
             Route::put('/configs', [AdminController::class, 'updateConfigs'])->middleware('permission:system.config');
+            Route::get('/pay/diagnostics', [AdminController::class, 'payDiagnostics'])->middleware('permission:system.config');
+            Route::post('/pay/test-callback-verify', [AdminController::class, 'payTestCallbackVerify'])->middleware('permission:system.config');
 
             // 菜单管理
             Route::get('/menus', [AdminController::class, 'menuTree'])->middleware('permission:system.menu');

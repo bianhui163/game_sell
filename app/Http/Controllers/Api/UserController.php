@@ -147,35 +147,43 @@ class UserController extends Controller
     }
 
     /**
-     * 完成实名（兼容旧接口：无 biz_token 时走直接实名；有 token 则核验后落库）
+     * 查询人脸核验状态（live 模式轮询）
+     */
+    public function realNameStatus(Request $request)
+    {
+        $this->validate($request, [
+            'biz_token' => 'required|string',
+        ]);
+
+        try {
+            $status = $this->faceVerifyService->getVerifyStatus(
+                $request->input('biz_token'),
+                $request->user()->id
+            );
+            return $this->success($status);
+        } catch (\Exception $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    /**
+     * 完成实名（必须携带 biz_token，禁止无核验直接落库）
      */
     public function realName(Request $request)
     {
         $this->validate($request, [
-            'real_name' => 'required_without:biz_token|string|max:20',
-            'id_card' => 'required_without:biz_token|string|max:20',
-            'biz_token' => 'sometimes|string',
+            'biz_token' => 'required|string',
         ]);
 
         try {
             $userId = $request->user()->id;
-
-            if ($request->filled('biz_token')) {
-                $payload = $this->faceVerifyService->completeVerify($request->input('biz_token'));
-                $user = $this->userService->realName(
-                    $userId,
-                    $payload['real_name'],
-                    $payload['id_card']
-                );
-                $this->faceVerifyService->forget($request->input('biz_token'));
-                return $this->success($user, '实名认证成功');
-            }
-
+            $payload = $this->faceVerifyService->completeVerify($request->input('biz_token'));
             $user = $this->userService->realName(
                 $userId,
-                $request->input('real_name'),
-                $request->input('id_card')
+                $payload['real_name'],
+                $payload['id_card']
             );
+            $this->faceVerifyService->forget($request->input('biz_token'));
             return $this->success($user, '实名认证成功');
         } catch (\Exception $e) {
             return $this->error($e->getMessage(), 422);
@@ -196,16 +204,20 @@ class UserController extends Controller
     {
         $this->validate($request, [
             'pay_password' => 'required|string|min:6|max:32',
+            'old_pay_password' => 'sometimes|nullable|string|max:32',
+            'sms_code' => 'sometimes|nullable|string|size:6',
         ]);
 
         try {
             $this->userService->setPayPassword(
                 $request->user()->id,
-                $request->input('pay_password')
+                $request->input('pay_password'),
+                $request->input('old_pay_password'),
+                $request->input('sms_code')
             );
             return $this->success(null, '支付密码设置成功');
         } catch (\Exception $e) {
-            return $this->error($e->getMessage());
+            return $this->error($e->getMessage(), 422);
         }
     }
 }

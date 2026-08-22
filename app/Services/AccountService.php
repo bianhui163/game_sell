@@ -43,8 +43,13 @@ class AccountService
                 'bind_email' => $data['bind_email'] ?? 1,
                 'bind_real_name' => $data['bind_real_name'] ?? 1,
                 'can_bind_desc' => $data['can_bind_desc'] ?? null,
-                'sale_status' => $seller->is_real_name ? 2 : 1,
-                'audit_status' => $seller->is_real_name ? 1 : 0,
+                // 默认进待审；仅 AUTO_PASS_AUDIT_ON_PUBLISH=true 时实名卖家可直通上架
+                'sale_status' => (
+                    config('platform.auto_pass_audit_on_publish') && $seller->is_real_name
+                ) ? 2 : 1,
+                'audit_status' => (
+                    config('platform.auto_pass_audit_on_publish') && $seller->is_real_name
+                ) ? 1 : 0,
             ]);
 
             return $account;

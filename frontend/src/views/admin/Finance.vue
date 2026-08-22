@@ -236,8 +236,9 @@
               >
                 <el-option label="全部" value="" />
                 <el-option label="待审核" :value="0" />
-                <el-option label="已通过" :value="1" />
+                <el-option label="已通过待打款" :value="1" />
                 <el-option label="已驳回" :value="2" />
+                <el-option label="已到账" :value="3" />
               </el-select>
             </el-form-item>
 
@@ -300,14 +301,19 @@
               </template>
             </el-table-column>
             <el-table-column prop="create_time" label="申请时间" width="180" />
-            <el-table-column label="状态" width="100" align="center">
+            <el-table-column label="状态" width="120" align="center">
               <template #default="{ row }">
                 <el-tag :type="getWithdrawStatusType(row.status)">
                   {{ getWithdrawStatusName(row.status) }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="200" align="center" fixed="right">
+            <el-table-column label="打款说明" min-width="160" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ row.payout_message || row.review_remark || '-' }}
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="260" align="center" fixed="right">
               <template #default="{ row }">
                 <template v-if="row.status === 0">
                   <el-popconfirm
@@ -330,6 +336,19 @@
                       <el-button type="danger" size="small" :icon="Close">驳回</el-button>
                     </template>
                   </el-popconfirm>
+                </template>
+                <template v-else-if="row.status === 1">
+                  <el-popconfirm
+                    title="确认已线下打款并标记到账？"
+                    confirm-button-text="确认到账"
+                    cancel-button-text="取消"
+                    @confirm="handleMarkPaid(row)"
+                  >
+                    <template #reference>
+                      <el-button type="primary" size="small">确认到账</el-button>
+                    </template>
+                  </el-popconfirm>
+                  <el-button type="warning" size="small" @click="handleRetryPayout(row)">重试打款</el-button>
                 </template>
                 <span v-else class="text-gray-400">-</span>
               </template>
@@ -441,8 +460,9 @@ const getWithdrawChannelName = (channel) => withdrawChannelMap[channel] || '-'
 // 提现状态
 const withdrawStatusMap = {
   0: { name: '待审核', type: 'warning' },
-  1: { name: '已通过', type: 'success' },
-  2: { name: '已驳回', type: 'danger' }
+  1: { name: '已通过待打款', type: 'primary' },
+  2: { name: '已驳回', type: 'danger' },
+  3: { name: '已到账', type: 'success' }
 }
 const getWithdrawStatusName = (status) => withdrawStatusMap[status]?.name || '未知'
 const getWithdrawStatusType = (status) => withdrawStatusMap[status]?.type || 'info'
@@ -570,6 +590,26 @@ const handleApprove = async (row, approved) => {
   } catch (error) {
     console.error('Approve withdraw error:', error)
     ElMessage.error(error.response?.data?.message || '操作失败')
+  }
+}
+
+const handleMarkPaid = async (row) => {
+  try {
+    await api.post(`/admin/withdraws/${row.id}/mark-paid`, { remark: '人工确认到账' })
+    ElMessage.success('已标记到账')
+    fetchWithdraws()
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '操作失败')
+  }
+}
+
+const handleRetryPayout = async (row) => {
+  try {
+    const res = await api.post(`/admin/withdraws/${row.id}/retry-payout`)
+    ElMessage.success(res.data?.message || '打款已发起')
+    fetchWithdraws()
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '打款失败')
   }
 }
 

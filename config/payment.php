@@ -25,6 +25,7 @@ return [
         'key' => env('WECHAT_PAY_KEY', env('PAY_WX_API_KEY', '')),
         'cert_path' => env('WECHAT_PAY_CERT_PATH', ''),
         'key_path' => env('WECHAT_PAY_KEY_PATH', ''),
+        'serial_no' => env('WECHAT_PAY_SERIAL_NO', ''),
         'notify_url' => env('WECHAT_PAY_NOTIFY_URL', ''),
         'sandbox' => filter_var(env('WECHAT_PAY_SANDBOX', false), FILTER_VALIDATE_BOOLEAN),
         'platform_serial' => env('WECHAT_PAY_PLATFORM_SERIAL', ''),
@@ -37,6 +38,7 @@ return [
         'public_key' => env('ALIPAY_PUBLIC_KEY', env('PAY_ALI_PUBLIC_KEY', env('ALI_PUBLIC_KEY', ''))),
         'notify_url' => env('ALIPAY_NOTIFY_URL', ''),
         'return_url' => env('ALIPAY_RETURN_URL', ''),
+        'gateway' => env('ALIPAY_GATEWAY', 'https://openapi.alipay.com/gateway.do'),
         'sandbox' => filter_var(env('ALIPAY_SANDBOX', false), FILTER_VALIDATE_BOOLEAN),
     ],
 

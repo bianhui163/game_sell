@@ -79,11 +79,12 @@ class UserCenterController extends Controller
     public function applyWithdraw(Request $request)
     {
         $this->validate($request, [
-            'amount' => 'required|numeric|min:50',
+            'amount' => 'required|numeric|min:0.01',
             'channel' => 'required|integer|in:1,2,3',
             'account' => 'required|string|max:100',
             'account_name' => 'sometimes|string|max:50',
             'bank_name' => 'sometimes|string|max:50',
+            'pay_password' => 'required|string|min:6|max:32',
         ]);
 
         try {
@@ -93,7 +94,8 @@ class UserCenterController extends Controller
                 $request->input('channel'),
                 $request->input('account'),
                 $request->input('account_name', ''),
-                $request->input('bank_name', '')
+                $request->input('bank_name', ''),
+                $request->input('pay_password')
             );
             return $this->success($withdraw, '提现申请成功', 201);
         } catch (\Exception $e) {
@@ -107,12 +109,15 @@ class UserCenterController extends Controller
         $totalIncome = Order::where('seller_id', $user->id)
             ->where('status', Order::STATUS_COMPLETED)
             ->sum('seller_income');
+        $rules = $this->financeService->getWithdrawRules();
 
         return $this->success([
             'balance' => $user->balance,
             'frozen_amount' => $user->frozen_amount,
             'total' => $user->balance + $user->frozen_amount,
             'total_income' => (float) $totalIncome,
+            'min_withdraw_amount' => $rules['min_withdraw_amount'],
+            'withdraw_fee' => $rules['withdraw_fee'],
         ]);
     }
 

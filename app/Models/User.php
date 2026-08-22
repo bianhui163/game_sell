@@ -17,7 +17,7 @@ class User extends Authenticatable
 
     protected $fillable = [
         'phone', 'password', 'pay_password', 'nickname', 'nickname_updated_at', 'avatar',
-        'real_name', 'id_card', 'id_card_last4', 'is_real_name', 'is_minor',
+        'real_name', 'id_card', 'id_card_last4', 'id_card_hash', 'is_real_name', 'is_minor',
         'real_name_time', 'role', 'admin_role_id', 'credit_score', 'credit_level',
         'balance', 'frozen_amount', 'status', 'last_login_time',
         'last_login_ip', 'register_source', 'inviter_id', 'is_delete',
@@ -25,7 +25,7 @@ class User extends Authenticatable
     ];
 
     protected $hidden = [
-        'password', 'pay_password', 'id_card', 'id_card_last4',
+        'password', 'pay_password', 'id_card', 'id_card_last4', 'id_card_hash',
         'real_name', 'last_login_ip',
     ];
 
