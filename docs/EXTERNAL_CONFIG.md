@@ -32,13 +32,16 @@
 ## 本轮业务加固
 
 1. **退款统一走渠道**：卖家同意退款、管理员强制取消（已支付）、申诉全额退 → `PaymentService::refund`（先渠道后记账）。
-2. **管理员二次确认**：强制取消需输入 `CONFIRM_CANCEL`；直退需 `CONFIRM_REFUND` + 审计。
-3. **身份证**：新增 `id_card_hash`（SHA256）唯一约束，替代仅 last4。
-4. **账号凭证**：`GET /orders/{id}/credentials`，买家换绑后/管理员验号阶段可查看，写审计。
-5. **提现打款**：审批后走 `WithdrawPayoutService`；支持 mark-paid / retry-payout。
-6. **支付自检**：`GET /admin/pay/diagnostics`；`POST /admin/pay/test-callback-verify`（仅验签）。
+2. **部分退款**：申诉裁决部分退 → `PaymentService::partialRefund`（微信/支付宝按金额退 + 财务记账）。
+3. **管理员二次确认**：强制取消需输入 `CONFIRM_CANCEL`；直退需 `CONFIRM_REFUND` + 审计。
+4. **身份证**：新增 `id_card_hash`（SHA256）唯一约束，替代仅 last4。
+5. **账号凭证**：`GET /orders/{id}/credentials`，买家换绑后/管理员验号阶段可查看，写审计。
+6. **提现打款**：审批后走 `WithdrawPayoutService`；支持 mark-paid / retry-payout。
+7. **支付自检**：`GET /admin/pay/diagnostics`；`POST /admin/pay/test-callback-verify`（仅验签）。
 
 ## 上线前 checklist
+
+完整可勾选清单（含代码核对）：**[LAUNCH_CHECKLIST.md](./LAUNCH_CHECKLIST.md)**
 
 - [ ] `APP_ENV=production`，关闭 demo / 短信回显
 - [ ] CORS 白名单域名（禁止 `*`）

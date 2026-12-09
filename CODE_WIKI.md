@@ -102,12 +102,15 @@ Kernel 已注册：`orders:expire`（每分钟）、`orders:timeout-check`（每
 
 ## 生产上线检查清单
 
+> 完整可勾选清单与代码核对见 **[docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md)**。
+
 1. `APP_ENV=production`、`APP_DEBUG=false`、`SMS_EXPOSE_CODE=false`
-2. `PAYMENT_MODE=live` 且完成微信/支付宝 SDK；否则保持 `mock` 切勿上生产收款
+2. 支付：后台 `pay_mode` 默认保持 `mock`；密钥与证书就绪、自检通过后再切 `live`（代码已对接微信 V3 / 支付宝，无需额外 SDK 包）
 3. `CORS_ALLOWED_ORIGINS` 设为前端域名；`VITE_SHOW_DEMO_TIPS=false` 重新 build
 4. `QUEUE_CONNECTION=redis` + `queue:work`；crontab `schedule:run`
-5. `SMS_NOTIFY_ENABLED=true` 并配置 `ALIYUN_SMS_TEMPLATE_NOTIFY`（可选）
+5. `SMS_NOTIFY_ENABLED=true` 并配置通知模板（可选）
 6. `php artisan storage:link`；HTTPS + 关闭测试种子账号弱口令
+7. 迁移含 `id_card_hash`、提现 `payout_*`；提现打款模式按环境配置
 
 ## 资金与权限（V1.6）
 

@@ -330,12 +330,17 @@ class PaymentGateway
         ];
     }
 
-    public function refundWechat(Order $order, string $refundNo): array
+    /**
+     * @param  float|null  $amount  退款金额（元），null 表示全额
+     */
+    public function refundWechat(Order $order, string $refundNo, ?float $amount = null): array
     {
+        $refundAmount = $this->resolveRefundAmount($order, $amount);
+
         if ($this->isMockMode()) {
             return [
                 'refund_no' => $refundNo,
-                'amount' => (float) $order->pay_amount,
+                'amount' => $refundAmount,
                 'status' => 'success',
                 'mock' => true,
             ];
@@ -351,7 +356,7 @@ class PaymentGateway
             'out_refund_no' => $refundNo,
             'notify_url' => $notifyUrl,
             'amount' => [
-                'refund' => (int) round(((float) $order->pay_amount) * 100),
+                'refund' => (int) round($refundAmount * 100),
                 'total' => (int) round(((float) $order->pay_amount) * 100),
                 'currency' => 'CNY',
             ],
@@ -361,7 +366,7 @@ class PaymentGateway
 
         return [
             'refund_no' => $refundNo,
-            'amount' => (float) $order->pay_amount,
+            'amount' => $refundAmount,
             'status' => $response['status'] ?? 'processing',
             'mock' => false,
             'live' => true,
@@ -369,12 +374,17 @@ class PaymentGateway
         ];
     }
 
-    public function refundAlipay(Order $order, string $refundNo): array
+    /**
+     * @param  float|null  $amount  退款金额（元），null 表示全额
+     */
+    public function refundAlipay(Order $order, string $refundNo, ?float $amount = null): array
     {
+        $refundAmount = $this->resolveRefundAmount($order, $amount);
+
         if ($this->isMockMode()) {
             return [
                 'refund_no' => $refundNo,
-                'amount' => (float) $order->pay_amount,
+                'amount' => $refundAmount,
                 'status' => 'success',
                 'mock' => true,
             ];
@@ -394,7 +404,7 @@ class PaymentGateway
             'version' => '1.0',
             'biz_content' => json_encode([
                 'out_trade_no' => $order->pay_order_no,
-                'refund_amount' => number_format((float) $order->pay_amount, 2, '.', ''),
+                'refund_amount' => number_format($refundAmount, 2, '.', ''),
                 'out_request_no' => $refundNo,
             ], JSON_UNESCAPED_UNICODE),
         ];
@@ -407,12 +417,25 @@ class PaymentGateway
 
         return [
             'refund_no' => $refundNo,
-            'amount' => (float) $order->pay_amount,
+            'amount' => $refundAmount,
             'status' => 'success',
             'mock' => false,
             'live' => true,
             'raw' => $result,
         ];
+    }
+
+    protected function resolveRefundAmount(Order $order, ?float $amount): float
+    {
+        $payAmount = (float) $order->pay_amount;
+        $refundAmount = $amount !== null ? round((float) $amount, 2) : $payAmount;
+        if ($refundAmount <= 0) {
+            throw new \InvalidArgumentException('退款金额必须大于 0');
+        }
+        if ($refundAmount - $payAmount > 0.001) {
+            throw new \InvalidArgumentException('退款金额不能超过实付金额');
+        }
+        return $refundAmount;
     }
 
     public function wechatV3Request(string $method, string $path, string $body, string $mchId, string $serial, string $keyPath): array

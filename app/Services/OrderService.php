@@ -487,14 +487,13 @@ class OrderService
                 $this->accountService->unlock($order->account_id);
                 $order = $order->fresh();
             } elseif ($verdict == 2) {
-                // 部分退款：暂仅财务记账（渠道部分退待对接 SDK）
-                $order->status = Order::STATUS_REFUNDED;
-                $order->remark = '部分退款：' . $verdictAmount;
-                $order->refund_status = 1;
-                $order->refund_reason = '申诉裁决部分退款';
-                $order->save();
-                $this->financeService->partialRefund($order, $verdictAmount);
+                // 部分退款：渠道按金额退 + 财务记账
+                if ($verdictAmount <= 0) {
+                    throw new \Exception('部分退款金额无效');
+                }
+                $this->paymentService->partialRefund($order, $verdictAmount, '申诉裁决部分退款', true);
                 $this->accountService->unlock($order->account_id);
+                $order = $order->fresh();
             } elseif ($verdict == 4) {
                 $this->creditService->addLog($order->seller_id, 6, '保证金扣除', -5, 'appeal', $appealId);
             } else {

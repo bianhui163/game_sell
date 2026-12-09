@@ -389,31 +389,38 @@ RISK_BLACKLIST_AUTO_EXPIRE=90
 
 ## 📝 待完善功能（后续迭代）
 
-### 1. **实名认证** — 已落地 adapter
-- ✅ 人脸核验接口骨架（`FaceVerifyService` + `/user/real-name/start`）
-- ✅ 身份证校验 + 未成年人拒绝/标记
-- ⏳ 阿里云实人认证 live 完整对接（需密钥）
+> **状态说明（2026-08 修订）：** live 适配器代码已落地；剩余多为「填密钥 + 联调 + 运维部署」，不是「未写 SDK」。
 
-### 2. **支付集成** — 已落地 adapter
-- ✅ `config/payment.php` + 统一 `pay_url`/`qr_code` 字段
-- ✅ 回调外移 + mock 验签 + mock 一键到账
-- ✅ 第三方下单不再直接标已付
-- ⏳ 微信/支付宝 SDK live 完整对接（需密钥）
+### 1. **实名认证** — 代码已对接
+- ✅ `FaceVerifyService`：阿里云 `InitFaceVerify` / `DescribeFaceVerify` + H5 回退
+- ✅ `/user/real-name/start|status` + 前端 `/face-verify` 轮询
+- ✅ 身份证校验 + 未成年人拒绝/标记
+- ⏳ **运维**：后台填 AccessKey / 场景 ID，切 `face_mode=live` 后沙箱联调
+
+### 2. **支付集成** — 代码已对接（无额外 composer 包）
+- ✅ `PaymentGateway`：微信 V3 Native / 支付宝预下单、查单、退款、回调验签与解密
+- ✅ 全额退款 `PaymentService::refund`；部分退款 `PaymentService::partialRefund`（申诉裁决）
+- ✅ 后台支付自检 `GET /admin/pay/diagnostics`
+- ⏳ **运维**：填证书/密钥，沙箱联调后切 `pay_mode=live`
 
 ### 3. **图片处理** — 已落地
 - ✅ OSS disk 配置（`OSS_DRIVER`）
 - ✅ 自动加水印 + 最长边压缩
-- ⏳ 生产环境正式密钥与 CDN 联调
+- ⏳ **运维**：生产密钥与 CDN 域名联调
 
-### 4. **消息队列** — 已落地
+### 4. **消息队列** — 代码已落地
 - ✅ `SendSmsJob` / `SendNotificationJob`
 - ✅ 订单超时提醒改异步 Job
-- ⏳ 生产 Redis worker 部署与监控
+- ⏳ **运维**：生产 `QUEUE_CONNECTION=redis` + `queue:work` 常驻与监控
 
 ### 5. **定时任务** — 已落地
 - ✅ 订单过期自动取消 / 超时检查
 - ✅ 信用分周期恢复 `credit:restore`
-- ⏳ 数据统计报表定时汇总（可选）
+- ⏳ 数据统计报表定时汇总（可选，P3）
+
+### 6. **提现打款** — 已落地
+- ✅ `WithdrawPayoutService`：`mock` / `manual` / `live`（微信/支付宝转账骨架）
+- ⏳ 银行卡 live 代付需支付公司对接（现阶段用 `manual`）
 
 ---
 
@@ -487,10 +494,10 @@ cd frontend && npm run dev
 6. ✅ **前端闭环** - ImageUpload、SMS/登录、支付轮询、实名 start/complete
 7. ✅ **P1 补齐** - 后台菜单（公告/优惠券/审计/敏感词/生成器）、敏感词页、包赔裁决入账
 
-项目已具备可联调的 MVP 闭环；第三方 live 模式在配置密钥后切换即可。
+项目已具备可联调的 MVP 闭环；支付/人脸/提现 live **代码已就绪**，上线前按 [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) 填密钥并部署 worker。
 
 ---
 
-**完善日期**: 2026-08-05  
-**完善版本**: V1.7  
-**完善状态**: ✅ 闭环已打通（第三方 live 待密钥）
+**完善日期**: 2026-08-22  
+**完善版本**: V1.8  
+**完善状态**: ✅ 闭环已打通；live 适配器已落地（待密钥联调与运维部署）

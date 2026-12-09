@@ -91,4 +91,5 @@ npm run build
 - `GET /api/v1/admin/pay/diagnostics` — 配置检查报告  
 - `POST /api/v1/admin/pay/test-callback-verify` — 仅验签不入账  
 
-详见 [EXTERNAL_CONFIG.md](./EXTERNAL_CONFIG.md)。
+完整可勾选清单（含代码核对）：[LAUNCH_CHECKLIST.md](./LAUNCH_CHECKLIST.md)  
+配置说明：[EXTERNAL_CONFIG.md](./EXTERNAL_CONFIG.md)。

@@ -505,6 +505,61 @@ class PaymentService
         });
     }
 
+    /**
+     * 部分退款：渠道按金额退 + 财务记账
+     */
+    public function partialRefund(Order $order, float $amount, string $reason = '', bool $markRefunded = true): array
+    {
+        $amount = round($amount, 2);
+        if ($amount <= 0) {
+            throw new \Exception('退款金额无效');
+        }
+
+        return DB::transaction(function () use ($order, $amount, $reason, $markRefunded) {
+            $order = Order::lockForUpdate()->findOrFail($order->id);
+
+            if ((int) $order->pay_status !== 1) {
+                throw new \Exception('订单未支付，无需退款');
+            }
+
+            $refunded = (float) Transaction::where('order_no', $order->order_no)
+                ->where('type', Transaction::TYPE_REFUND)
+                ->where('status', 1)
+                ->sum('amount');
+            if ($refunded + $amount > (float) $order->pay_amount + 0.01) {
+                throw new \Exception('退款金额超过可退额度');
+            }
+
+            $refundNo = 'REF' . date('YmdHis') . str_pad((string) mt_rand(0, 9999), 4, '0', STR_PAD_LEFT);
+            $result = ['amount' => $amount, 'status' => 'success', 'refund_no' => $refundNo];
+
+            if ((int) $order->pay_channel !== Order::PAY_BALANCE) {
+                switch ((int) $order->pay_channel) {
+                    case Order::PAY_WECHAT:
+                        $result = array_merge($result, $this->gateway->refundWechat($order, $refundNo, $amount));
+                        break;
+                    case Order::PAY_ALIPAY:
+                        $result = array_merge($result, $this->gateway->refundAlipay($order, $refundNo, $amount));
+                        break;
+                    default:
+                        throw new \Exception('支付渠道异常');
+                }
+            }
+
+            $this->financeService->partialRefund($order, $amount);
+
+            $order->refund_status = 1;
+            $order->refund_reason = $reason ?: ($order->refund_reason ?: ('部分退款：' . $amount));
+            $order->remark = trim(($order->remark ? $order->remark . '；' : '') . '部分退款：' . number_format($amount, 2, '.', ''));
+            if ($markRefunded) {
+                $order->status = Order::STATUS_REFUNDED;
+            }
+            $order->save();
+
+            return $result;
+        });
+    }
+
     public function queryPaymentStatus(Order $order): array
     {
         switch ((int) $order->pay_channel) {
