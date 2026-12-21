@@ -48,11 +48,11 @@
                 </el-button>
                 <el-button
                   size="small"
-                  :type="account.sale_status === 2 ? 'warning' : 'success'"
+                  :type="getToggleType(account.sale_status)"
+                  :disabled="!canToggleStatus(account.sale_status)"
                   @click="toggleStatus(account)"
-                  :disabled="account.sale_status === 4 || account.sale_status === 5"
                 >
-                  {{ account.sale_status === 2 ? '下架' : '上架' }}
+                  {{ getToggleText(account.sale_status) }}
                 </el-button>
                 <el-button
                   size="small"
@@ -143,12 +143,27 @@ const priceForm = reactive({
 })
 
 const getStatusText = (s) => ({
-  1: '审核中', 2: '已上架', 3: '已下架', 4: '已锁定', 5: '已出售', 6: '审核驳回'
+  1: '审核中', 2: '已上架', 3: '已下架', 4: '交易中', 5: '已出售', 6: '审核驳回'
 }[s] || '未知')
 
 const getStatusTagType = (s) => ({
-  1: 'warning', 2: 'success', 3: 'info', 4: 'danger', 5: 'info', 6: 'danger'
+  1: 'warning', 2: 'success', 3: 'info', 4: 'warning', 5: 'info', 6: 'danger'
 }[s] || 'info')
+
+// 仅已上架(2)、已下架(3)可切换；交易锁定中(4)、已出售(5)等状态禁止上下架
+const canToggleStatus = (s) => s === 2 || s === 3
+
+const getToggleText = (s) => {
+  if (s === 2) return '下架'
+  if (s === 3) return '上架'
+  return getStatusText(s)
+}
+
+const getToggleType = (s) => {
+  if (s === 2) return 'warning'
+  if (s === 3) return 'success'
+  return 'info'
+}
 
 const formatTime = (t) => {
   if (!t) return ''
