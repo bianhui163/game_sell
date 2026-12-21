@@ -6,18 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Traits\ApiResponse;
 use App\Models\Order;
 use App\Models\InspectReport;
-use App\Services\InspectService;
+use App\Services\OrderService;
 use Illuminate\Http\Request;
 
 class InspectController extends Controller
 {
     use ApiResponse;
 
-    protected InspectService $inspectService;
+    protected OrderService $orderService;
 
-    public function __construct(InspectService $inspectService)
+    public function __construct(OrderService $orderService)
     {
-        $this->inspectService = $inspectService;
+        $this->orderService = $orderService;
     }
 
     /**
@@ -51,14 +51,8 @@ class InspectController extends Controller
         }
 
         try {
-            $order = Order::findOrFail($orderId);
-            
-            if ($order->status !== Order::STATUS_PENDING_INSPECT) {
-                return $this->error('订单状态异常');
-            }
-
-            $order->inspector_id = $user->id;
-            $order->save();
+            // 开始验号仅登记验号员，状态迁移统一由主链维护
+            $order = $this->orderService->startInspect((int) $orderId, (int) $user->id);
 
             return $this->success([
                 'order' => $order,
@@ -93,9 +87,13 @@ class InspectController extends Controller
 
         try {
             $order = Order::findOrFail($request->order_id);
-            
+
             if ($order->status !== Order::STATUS_PENDING_INSPECT) {
                 return $this->error('订单状态异常');
+            }
+
+            if (!$order->account) {
+                return $this->error('关联账号不存在，无法更新验号状态', 422);
             }
 
             // 创建验号报告
@@ -116,29 +114,13 @@ class InspectController extends Controller
                 'images' => $request->images ?? []
             ]);
 
-            // 更新订单状态
-            $order->inspect_status = $request->inspect_result;
-            $order->inspect_report_id = $report->id;
-            $order->inspect_time = now();
-
-            if ($request->inspect_result == 1) {
-                // 验号通过
-                $order->status = Order::STATUS_INSPECTED;
-            } else {
-                // 验号不符
-                $order->status = Order::STATUS_INSPECT_MISMATCH;
-            }
-
-            $order->save();
-
-            // 更新账号验号状态
-            $account = $order->account;
-            if (!$account) {
-                return $this->error('关联账号不存在，无法更新验号状态', 422);
-            }
-            $account->inspect_status = $request->inspect_result;
-            $account->inspect_report_id = $report->id;
-            $account->save();
+            // 订单/账号状态迁移统一委托主链（1 通过 / 2 不符 / 3 存疑转人工）
+            $this->orderService->confirmInspect(
+                (int) $order->id,
+                (int) $user->id,
+                (int) $request->inspect_result,
+                ['id' => $report->id]
+            );
 
             return $this->success($report, '验号报告提交成功', 201);
         } catch (\Exception $e) {

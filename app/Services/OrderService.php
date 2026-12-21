@@ -201,7 +201,9 @@ class OrderService
             $this->accountService->unlock($order->account_id);
 
             if ($order->pay_status == 1) {
-                $this->financeService->refund($order);
+                // 统一退款入口：渠道退款 + 财务记账（余额分支由 PaymentService 内部处理）
+                // 订单此时已是「已取消」，故放宽状态校验且不覆盖取消状态
+                $this->paymentService->refund($order, $reason ?: '订单取消退款', false, false);
                 // 标记退款幂等，防止并发下重复退款
                 $order->pay_status = 2;
                 $order->refund_status = 1;
@@ -231,6 +233,21 @@ class OrderService
             $order->inspector_id = $inspectorId;
             $order->inspect_time = now();
             $order->inspect_status = $result;
+
+            // 存疑：不做订单状态迁移，保持待验号转入人工复核
+            if ((int) $result === 3) {
+                $order->save();
+
+                Account::where('id', $order->account_id)->update([
+                    'inspect_status' => 3,
+                    'inspect_report_id' => $reportData['id'] ?? null,
+                ]);
+
+                $this->messageService->sendOrder($order->buyer_id, 1, '验号结果通知', "订单{$order->order_no}验号存疑，平台正在人工复核", $order->id);
+
+                return $order;
+            }
+
             $order->status = $result == 1 ? Order::STATUS_PENDING_BIND : Order::STATUS_INSPECT_MISMATCH;
 
             if ($result == 1) {
@@ -257,6 +274,23 @@ class OrderService
 
             return $order;
         });
+    }
+
+    /**
+     * 开始验号：仅登记验号员，订单保持「待验号」，不做状态迁移
+     */
+    public function startInspect(int $orderId, int $inspectorId): Order
+    {
+        $order = Order::findOrFail($orderId);
+
+        if ($order->status != Order::STATUS_PENDING_INSPECT) {
+            throw new \Exception('订单状态异常');
+        }
+
+        $order->inspector_id = $inspectorId;
+        $order->save();
+
+        return $order;
     }
 
     public function startBind(int $orderId): Order

@@ -5,7 +5,8 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use App\Models\Order;
-use App\Services\FinanceService;
+use App\Services\AccountService;
+use App\Services\PaymentService;
 use App\Jobs\SendNotificationJob;
 
 class OrderTimeoutCommand extends Command
@@ -14,7 +15,7 @@ class OrderTimeoutCommand extends Command
 
     protected $description = '检查订单超时状态，发送提醒或自动处理';
 
-    public function handle(FinanceService $financeService)
+    public function handle(PaymentService $paymentService, AccountService $accountService)
     {
         $now = now();
         $this->info("开始检查订单超时...");
@@ -43,7 +44,7 @@ class OrderTimeoutCommand extends Command
             $this->info("  验号超时提醒: {$order->order_no}");
         }
 
-        // 2. 验号不符超48h自动退款（走 FinanceService，幂等）
+        // 2. 验号不符超48h自动退款（统一走 PaymentService：渠道退款 + 财务记账）
         $inspectMismatchOrders = DB::table('t_order')
             ->where('status', Order::STATUS_INSPECT_MISMATCH)
             ->where('inspect_time', '<=', $now->copy()->subHours(48))
@@ -55,7 +56,7 @@ class OrderTimeoutCommand extends Command
 
         foreach ($inspectMismatchOrders as $row) {
             try {
-                DB::transaction(function () use ($row, $now, $financeService) {
+                DB::transaction(function () use ($row, $now, $paymentService, $accountService) {
                     $order = Order::lockForUpdate()->find($row->id);
                     if (!$order) {
                         return;
@@ -64,14 +65,19 @@ class OrderTimeoutCommand extends Command
                         return;
                     }
 
-                    $financeService->refund($order);
+                    $paymentService->refund($order, '验号超时自动退款', true, false);
 
+                    $order = $order->fresh();
+                    $order->pay_status = 2;
                     $order->status = Order::STATUS_REFUNDED;
                     $order->refund_status = 1;
                     $order->refund_reason = '验号超时自动退款';
                     $order->auto_refunded = 1;
                     $order->complete_time = $now;
                     $order->save();
+
+                    // 退款后释放账号锁定，避免账号永久占用
+                    $accountService->unlock($order->account_id);
 
                     SendNotificationJob::dispatch(
                         (int) $order->buyer_id,

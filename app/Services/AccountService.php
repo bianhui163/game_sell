@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\Game;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class AccountService
 {
@@ -120,6 +121,10 @@ class AccountService
             throw new \Exception('账号已出售，无法操作');
         }
 
+        if ((int) $account->sale_status === 4) {
+            throw new \Exception('账号交易锁定中，无法下架');
+        }
+
         $account->sale_status = 3;
         $account->save();
         return $account;
@@ -133,6 +138,10 @@ class AccountService
 
         if ($account->audit_status != 1) {
             throw new \Exception('账号审核未通过，无法上架');
+        }
+
+        if ((int) $account->sale_status === 4) {
+            throw new \Exception('账号交易锁定中，无法上架');
         }
 
         $account->sale_status = 2;
@@ -154,9 +163,16 @@ class AccountService
     public function unlock(int $accountId): Account
     {
         $account = Account::lockForUpdate()->findOrFail($accountId);
-        if ($account->sale_status != 4) {
-            throw new \Exception('账号未处于锁定状态');
+
+        // 非锁定态说明锁已被其它流程释放，跳过并记日志，避免整单事务回滚
+        if ((int) $account->sale_status !== 4) {
+            Log::warning('账号未处于锁定状态，跳过解锁', [
+                'account_id' => $accountId,
+                'sale_status' => $account->sale_status,
+            ]);
+            return $account;
         }
+
         if ($account->audit_status == 1) {
             $account->sale_status = 2;
         } else {
