@@ -95,17 +95,18 @@ class InspectController extends Controller
                 return $this->error('订单不存在', 404);
             }
 
+            // 一个订单仅允许一份验号报告（t_inspect_report.uk_order_id）
+            // 查重必须先于状态校验：result=1/2 已迁移订单状态，重复提交否则会误报「订单状态异常」
+            if (InspectReport::where('order_id', $order->id)->exists()) {
+                return $this->error('该订单已提交验号报告，请勿重复提交', 409);
+            }
+
             if ($order->status !== Order::STATUS_PENDING_INSPECT) {
                 return $this->error('订单状态异常');
             }
 
             if (!$order->account) {
                 return $this->error('关联账号不存在，无法更新验号状态', 422);
-            }
-
-            // 一个订单仅允许一份验号报告（t_inspect_report.uk_order_id）
-            if (InspectReport::where('order_id', $order->id)->exists()) {
-                return $this->error('该订单已提交验号报告，请勿重复提交', 409);
             }
 
             // 报告落库与状态迁移同事务，避免主链失败后留下孤儿报告
@@ -140,7 +141,7 @@ class InspectController extends Controller
 
             return $this->success($report, '验号报告提交成功', 201);
         } catch (QueryException $e) {
-            if ($this->isDuplicateKey($e)) {
+            if (InspectReport::isDuplicateOrderError($e)) {
                 return $this->error('该订单已提交验号报告，请勿重复提交', 409);
             }
 
@@ -152,15 +153,6 @@ class InspectController extends Controller
         } catch (\Exception $e) {
             return $this->error($e->getMessage());
         }
-    }
-
-    /**
-     * 是否唯一索引冲突（MySQL 23000 / 1062）
-     */
-    protected function isDuplicateKey(QueryException $e): bool
-    {
-        return (string) $e->getCode() === '23000'
-            || (int) ($e->errorInfo[1] ?? 0) === 1062;
     }
 
     /**

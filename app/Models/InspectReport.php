@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Illuminate\Database\QueryException;
+
 class InspectReport extends BaseModel
 {
     protected $table = 't_inspect_report';
@@ -23,6 +25,15 @@ class InspectReport extends BaseModel
     const RESULT_PASS = 1;
     const RESULT_MISMATCH = 2;
     const RESULT_EXCEPTION = 3;
+
+    /**
+     * 是否命中 order_id 唯一索引冲突（MySQL 23000 / 1062）
+     */
+    public static function isDuplicateOrderError(QueryException $e): bool
+    {
+        return (string) $e->getCode() === '23000'
+            || (int) ($e->errorInfo[1] ?? 0) === 1062;
+    }
 
     public function order()
     {

@@ -8,6 +8,7 @@ use App\Services\UserService;
 use App\Services\AccountService;
 use App\Services\OrderService;
 use App\Models\Appeal;
+use App\Models\InspectReport;
 use App\Services\InspectService;
 use App\Services\FinanceService;
 use App\Services\RbacService;
@@ -20,8 +21,10 @@ use App\Models\Ticket;
 use App\Models\TicketReply;
 use App\Models\CreditLog;
 use App\Models\AdminMenu;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class AdminController extends Controller
 {
@@ -284,22 +287,42 @@ class AdminController extends Controller
             'summary' => 'sometimes|string',
         ]);
 
-        try {
-            $report = $this->inspectService->createReport(
-                $orderId,
-                $request->user()->id,
-                $request->user()->nickname ?? '验号员',
-                $request->all()
-            );
+        // 一个订单仅允许一份验号报告（t_inspect_report.uk_order_id）
+        if (InspectReport::where('order_id', $orderId)->exists()) {
+            return $this->error('该订单已提交验号报告，请勿重复提交', 409);
+        }
 
-            $this->orderService->confirmInspect(
-                $orderId,
-                $request->user()->id,
-                $request->input('inspect_result'),
-                ['id' => $report->id]
-            );
+        try {
+            // 报告落库与状态迁移同事务，避免主链失败后留下孤儿报告
+            $report = DB::transaction(function () use ($request, $orderId) {
+                $report = $this->inspectService->createReport(
+                    $orderId,
+                    $request->user()->id,
+                    $request->user()->nickname ?? '验号员',
+                    $request->all()
+                );
+
+                $this->orderService->confirmInspect(
+                    $orderId,
+                    $request->user()->id,
+                    $request->input('inspect_result'),
+                    ['id' => $report->id]
+                );
+
+                return $report;
+            });
 
             return $this->success($report, '验号报告已生成', 201);
+        } catch (QueryException $e) {
+            if (InspectReport::isDuplicateOrderError($e)) {
+                return $this->error('该订单已提交验号报告，请勿重复提交', 409);
+            }
+
+            Log::error('验号报告生成失败', [
+                'order_id' => $orderId,
+                'error' => $e->getMessage(),
+            ]);
+            return $this->error('验号报告生成失败，请稍后重试', 500);
         } catch (\Exception $e) {
             return $this->error($e->getMessage(), 422);
         }
