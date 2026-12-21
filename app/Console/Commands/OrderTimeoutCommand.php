@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use App\Models\Order;
 use App\Services\AccountService;
 use App\Services\PaymentService;
@@ -56,13 +57,30 @@ class OrderTimeoutCommand extends Command
 
         foreach ($inspectMismatchOrders as $row) {
             try {
-                DB::transaction(function () use ($row, $now, $paymentService, $accountService) {
+                $action = DB::transaction(function () use ($row, $now, $paymentService, $accountService) {
                     $order = Order::lockForUpdate()->find($row->id);
                     if (!$order) {
-                        return;
+                        return null;
                     }
                     if ((int) $order->status !== Order::STATUS_INSPECT_MISMATCH || (int) $order->auto_refunded === 1) {
-                        return;
+                        return null;
+                    }
+
+                    // 兜底：未支付订单不涉及资金，直接取消并解锁，避免永久停留在验号不符
+                    if ((int) $order->pay_status !== 1) {
+                        $order->status = Order::STATUS_CANCELLED;
+                        $order->cancel_time = $now;
+                        $order->cancel_reason = '验号不符超48小时自动取消（订单未支付）';
+                        $order->save();
+
+                        $accountService->unlock($order->account_id);
+
+                        Log::warning('验号不符订单未支付，已自动取消', [
+                            'order_id' => $order->id,
+                            'order_no' => $order->order_no,
+                        ]);
+
+                        return 'cancelled';
                     }
 
                     $paymentService->refund($order, '验号超时自动退款', true, false);
@@ -88,8 +106,15 @@ class OrderTimeoutCommand extends Command
                         'order',
                         $order->order_no
                     );
+
+                    return 'refunded';
                 });
-                $this->info("  自动退款: {$row->order_no}");
+
+                if ($action === 'cancelled') {
+                    $this->info("  自动取消(未支付): {$row->order_no}");
+                } elseif ($action === 'refunded') {
+                    $this->info("  自动退款: {$row->order_no}");
+                }
             } catch (\Throwable $e) {
                 $this->error("  自动退款失败 {$row->order_no}: " . $e->getMessage());
             }

@@ -7,7 +7,10 @@ use App\Traits\ApiResponse;
 use App\Models\Order;
 use App\Models\InspectReport;
 use App\Services\OrderService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class InspectController extends Controller
 {
@@ -86,7 +89,11 @@ class InspectController extends Controller
         }
 
         try {
-            $order = Order::findOrFail($request->order_id);
+            $order = Order::find($request->order_id);
+
+            if (!$order) {
+                return $this->error('订单不存在', 404);
+            }
 
             if ($order->status !== Order::STATUS_PENDING_INSPECT) {
                 return $this->error('订单状态异常');
@@ -96,36 +103,64 @@ class InspectController extends Controller
                 return $this->error('关联账号不存在，无法更新验号状态', 422);
             }
 
-            // 创建验号报告
-            $report = InspectReport::create([
-                'order_id' => $order->id,
-                'account_id' => $order->account_id,
-                'inspector_id' => $user->id,
-                'inspector_name' => $user->nickname,
-                'inspect_result' => $request->inspect_result,
-                'inspect_details' => $request->inspect_details,
-                'diff_items' => $request->diff_items ?? [],
-                'security_assessment' => $request->security_assessment ?? [],
-                'summary' => $request->summary,
-                'suggestion' => $request->suggestion,
-                'start_time' => now(),
-                'end_time' => now(),
-                'duration' => 0,
-                'images' => $request->images ?? []
-            ]);
+            // 一个订单仅允许一份验号报告（t_inspect_report.uk_order_id）
+            if (InspectReport::where('order_id', $order->id)->exists()) {
+                return $this->error('该订单已提交验号报告，请勿重复提交', 409);
+            }
 
-            // 订单/账号状态迁移统一委托主链（1 通过 / 2 不符 / 3 存疑转人工）
-            $this->orderService->confirmInspect(
-                (int) $order->id,
-                (int) $user->id,
-                (int) $request->inspect_result,
-                ['id' => $report->id]
-            );
+            // 报告落库与状态迁移同事务，避免主链失败后留下孤儿报告
+            $report = DB::transaction(function () use ($order, $request, $user) {
+                $report = InspectReport::create([
+                    'order_id' => $order->id,
+                    'account_id' => $order->account_id,
+                    'inspector_id' => $user->id,
+                    'inspector_name' => $user->nickname,
+                    'inspect_result' => $request->inspect_result,
+                    'inspect_details' => $request->inspect_details,
+                    'diff_items' => $request->diff_items ?? [],
+                    'security_assessment' => $request->security_assessment ?? [],
+                    'summary' => $request->summary,
+                    'suggestion' => $request->suggestion,
+                    'start_time' => now(),
+                    'end_time' => now(),
+                    'duration' => 0,
+                    'images' => $request->images ?? []
+                ]);
+
+                // 订单/账号状态迁移统一委托主链（1 通过 / 2 不符 / 3 存疑转人工）
+                $this->orderService->confirmInspect(
+                    (int) $order->id,
+                    (int) $user->id,
+                    (int) $request->inspect_result,
+                    ['id' => $report->id]
+                );
+
+                return $report;
+            });
 
             return $this->success($report, '验号报告提交成功', 201);
+        } catch (QueryException $e) {
+            if ($this->isDuplicateKey($e)) {
+                return $this->error('该订单已提交验号报告，请勿重复提交', 409);
+            }
+
+            Log::error('验号报告提交失败', [
+                'order_id' => $request->order_id,
+                'error' => $e->getMessage(),
+            ]);
+            return $this->error('验号报告提交失败，请稍后重试', 500);
         } catch (\Exception $e) {
             return $this->error($e->getMessage());
         }
+    }
+
+    /**
+     * 是否唯一索引冲突（MySQL 23000 / 1062）
+     */
+    protected function isDuplicateKey(QueryException $e): bool
+    {
+        return (string) $e->getCode() === '23000'
+            || (int) ($e->errorInfo[1] ?? 0) === 1062;
     }
 
     /**
